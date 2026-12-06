@@ -17,7 +17,7 @@ def is_auth_error(text: str | None) -> bool:
 def kaggle_config_dir() -> Path:
     config_dir = os.environ.get("KAGGLE_CONFIG_DIR")
     if config_dir:
-        return Path(config_dir).expanduser()
+        return Path(config_dir)
     default_dir = Path.home() / ".kaggle"
     if sys.platform.startswith("linux") and not default_dir.exists():
         xdg_config = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")

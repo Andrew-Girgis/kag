@@ -192,6 +192,21 @@ def test_auth_status_accepts_valid_kaggle_json(kaggle_home: Path) -> None:
     assert details.endswith("(legacy)")
 
 
+def test_auth_status_reads_kaggle_config_dir_verbatim_like_kaggle(
+    kaggle_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(kaggle_home)
+    _write(kaggle_home / "custom" / "kaggle.json", '{"username": "home", "key": "abc"}')
+    _write(kaggle_home / "~" / "custom" / "kaggle.json", '{"username": "literal", "key": "abc"}')
+    monkeypatch.setenv("KAGGLE_CONFIG_DIR", "~/custom")
+
+    ok, details = cli._kaggle_auth_status()
+
+    assert ok is True
+    assert details == "~/custom/kaggle.json (legacy)"
+
+
 def test_auth_status_respects_kaggle_config_dir(
     kaggle_home: Path,
     monkeypatch: pytest.MonkeyPatch,

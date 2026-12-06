@@ -301,3 +301,14 @@ def test_reset_without_the_library_loaded_does_nothing(monkeypatch: pytest.Monke
     kaggle_sdk.reset()
 
     assert kaggle_sdk._api is None
+
+
+def test_reset_uses_kaggle_config_dir_verbatim_like_kaggle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_kaggle_module: type[_FakeKaggleApi]
+) -> None:
+    monkeypatch.setenv("KAGGLE_CONFIG_DIR", "~/custom")
+
+    kaggle_sdk.reset()
+
+    assert fake_kaggle_module.config_dir == "~/custom"
+    assert fake_kaggle_module.config == "~/custom/kaggle.json"
