@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from kag import __version__, cli
+from kag.auth import browser_sign_in_blocker
 
 
 def test_help_output_does_not_require_kaggle(
@@ -128,6 +129,51 @@ def test_auth_status_rejects_kaggle_json_without_key(kaggle_home: Path) -> None:
 
     assert ok is False
     assert "missing username or key" in details
+
+
+def test_no_blocker_without_credentials_or_with_browser_sign_in(kaggle_home: Path) -> None:
+    assert browser_sign_in_blocker() is None
+
+    _write(kaggle_home / ".kaggle" / "credentials.json", '{"refresh_token": "x"}')
+
+    assert browser_sign_in_blocker() is None
+
+
+@pytest.mark.parametrize(
+    ("setup", "expected"),
+    [
+        ("token_file", [".kaggle/access_token", "Delete it or save a new token there"]),
+        ("kaggle_json", [".kaggle/kaggle.json", "Delete it or replace its key"]),
+        ("token_env", ["KAGGLE_API_TOKEN variable", "restart kag"]),
+        ("legacy_env", ["KAGGLE_USERNAME and KAGGLE_KEY variables", "restart kag"]),
+        ("mixed", [".kaggle/kaggle.json and the KAGGLE_KEY variable", "restart kag"]),
+    ],
+)
+def test_blocker_names_credentials_that_outrank_browser_sign_in(
+    kaggle_home: Path, monkeypatch: pytest.MonkeyPatch, setup: str, expected: list[str]
+) -> None:
+    kaggle_dir = kaggle_home / ".kaggle"
+    _write(kaggle_dir / "credentials.json", '{"refresh_token": "x"}')
+    if setup == "token_file":
+        _write(kaggle_dir / "access_token", "revoked")
+    elif setup == "kaggle_json":
+        _write(kaggle_dir / "kaggle.json", '{"username": "someone", "key": "revoked"}')
+    elif setup == "token_env":
+        monkeypatch.setenv("KAGGLE_API_TOKEN", "revoked")
+    elif setup == "legacy_env":
+        monkeypatch.setenv("KAGGLE_USERNAME", "someone")
+        monkeypatch.setenv("KAGGLE_KEY", "revoked")
+    else:
+        _write(kaggle_dir / "kaggle.json", '{"username": "someone"}')
+        monkeypatch.setenv("KAGGLE_KEY", "revoked")
+
+    blocker = browser_sign_in_blocker()
+
+    assert blocker is not None
+    assert blocker.startswith("Kaggle uses ")
+    assert "before browser sign-in" in blocker
+    for text in expected:
+        assert text in blocker
 
 
 def test_auth_status_accepts_valid_kaggle_json(kaggle_home: Path) -> None:
@@ -448,6 +494,27 @@ def test_login_reports_rejected_credentials(
 
     assert cli.login_command([]) == 1
     assert "401 - Unauthorized" in capsys.readouterr().err
+
+
+def test_login_explains_credentials_that_outrank_browser_sign_in(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    completed_process: type[SimpleNamespace],
+) -> None:
+    def fake_run(cmd: list[str], *args: object, **kwargs: object) -> object:
+        if "login" in cmd:
+            return completed_process(returncode=0, stdout="", stderr="")
+        return completed_process(returncode=1, stdout="401 - Unauthorized", stderr="")
+
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+    monkeypatch.setattr(
+        cli, "browser_sign_in_blocker", lambda: "Kaggle uses ~/.kaggle/kaggle.json first."
+    )
+
+    assert cli.login_command(["--force"]) == 1
+    err = capsys.readouterr().err
+    assert "401 - Unauthorized" in err
+    assert "Kaggle uses ~/.kaggle/kaggle.json first." in err
 
 
 def test_login_help_does_not_run_kaggle(
