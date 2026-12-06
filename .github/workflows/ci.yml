@@ -49,5 +49,10 @@ jobs:
       - name: Install newest allowed dependencies
         run: uv sync --upgrade
 
+      - name: Check the Kaggle library and bundled CLI load
+        run: |
+          uv run python -c "import kaggle"
+          uv run python -P -m kaggle --version
+
       - name: Test
         run: uv run pytest
