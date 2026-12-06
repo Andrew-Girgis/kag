@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import __version__, kaggle_sdk
 from .kaggle_api import KAGGLE_CLI_MISSING, bundled_kaggle_available, kaggle_command
-from .auth import KAGGLE_LOGIN_HINT, is_auth_error
+from .auth import KAGGLE_LOGIN_HINT, browser_sign_in_blocker, is_auth_error
 from .auth import kaggle_auth_status as _kaggle_auth_status
 from .config import KNOWN_EDITORS, Config, config_path
 
@@ -135,6 +135,9 @@ def login_command(args: list[str]) -> int:
         print("Logged in. kag can reach Kaggle.")
         return 0
     print(f"Login finished but Kaggle still rejected the request: {details}", file=sys.stderr)
+    blocker = browser_sign_in_blocker()
+    if blocker:
+        print(blocker, file=sys.stderr)
     return 1
 
 

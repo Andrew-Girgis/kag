@@ -53,6 +53,7 @@ class SignInScreen(Screen):
         super().__init__(**kwargs)
         self.reason = reason
         self.details = details
+        self._blocker: str | None = None
 
     def compose(self) -> ComposeResult:
         with Vertical(id="sign-in-dialog"):
@@ -70,6 +71,7 @@ class SignInScreen(Screen):
                     id="sign-in-guidance",
                 )
             yield Static(self._details_text(), id="sign-in-details")
+            yield Static("", id="sign-in-source")
             yield Static(token_help(), id="sign-in-token")
             yield Static("", id="sign-in-status")
             yield ListView(
@@ -84,6 +86,7 @@ class SignInScreen(Screen):
         self.query_one("#sign-in-token", Static).display = False
         self.query_one("#sign-in-details", Static).display = bool(self._details_text())
         self.query_one("#sign-in-status", Static).display = False
+        self._refresh_blocker()
         options = self.query_one("#sign-in-options", ListView)
         options.index = 0
         options.focus()
@@ -92,6 +95,12 @@ class SignInScreen(Screen):
         if not self.details or self.details.startswith("no credentials found"):
             return ""
         return f"Kaggle said: {self.details}"
+
+    def _refresh_blocker(self) -> None:
+        self._blocker = auth.browser_sign_in_blocker() if self.reason == REJECTED else None
+        source = self.query_one("#sign-in-source", Static)
+        source.update(self._blocker or "")
+        source.display = bool(self._blocker)
 
     def _set_status(self, message: str) -> None:
         status = self.query_one("#sign-in-status", Static)
@@ -120,6 +129,10 @@ class SignInScreen(Screen):
             )
             return
         signed_in, details = auth.kaggle_auth_status()
+        self._refresh_blocker()
+        if signed_in and self._blocker:
+            self._set_status("Browser sign-in finished, but Kaggle won't use it yet.")
+            return
         if signed_in and (returncode == 0 or self.reason == MISSING):
             self.dismiss(SignInScreen.Finished(signed_in=True))
             return
@@ -131,6 +144,7 @@ class SignInScreen(Screen):
 
     def _check_again(self) -> None:
         signed_in, details = auth.kaggle_auth_status()
+        self._refresh_blocker()
         if signed_in:
             self.dismiss(SignInScreen.Finished(signed_in=True))
             return

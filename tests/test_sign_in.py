@@ -248,3 +248,51 @@ def test_kag_new_without_credentials_says_to_run_kag_login(
     assert result["message"].startswith("Not signed in to Kaggle")
     assert "kag login" in result["message"]
     assert not (tmp_path / "titanic").exists()
+
+
+@pytest.mark.asyncio
+async def test_rejected_screen_names_a_credential_that_outranks_browser_sign_in(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    credentials: dict,
+    kaggle_lists: dict,
+    browser: dict,
+) -> None:
+    hint = "Kaggle uses ~/.kaggle/kaggle.json before browser sign-in. Delete it."
+    blocker = {"value": hint}
+    monkeypatch.setattr(auth, "browser_sign_in_blocker", lambda: blocker["value"])
+    credentials["signed_in"] = True
+    kaggle_lists["error"] = "401 Client Error: Unauthorized"
+    app = KagApp(Config(kag_path=tmp_path))
+
+    async with app.run_test() as pilot:
+        await pilot.pause(0.5)
+        assert isinstance(app.screen, SignInScreen)
+        source = app.screen.query_one("#sign-in-source", Static)
+        assert source.display is True
+        assert str(source.render()) == hint
+
+        await _choose(pilot, app, "opt-browser")
+        assert isinstance(app.screen, SignInScreen)
+        assert "Kaggle won't use it yet" in _status(app)
+        assert kaggle_lists["calls"] == 1
+
+        blocker["value"] = None
+        kaggle_lists["error"] = None
+        await _choose(pilot, app, "opt-check")
+        await pilot.pause(0.3)
+        assert isinstance(app.screen, CompetitionListScreen)
+
+    assert browser["calls"] == [["--force"]]
+    assert kaggle_lists["calls"] == 2
+
+
+@pytest.mark.asyncio
+async def test_missing_credentials_screen_has_no_source_note(
+    tmp_path: Path, credentials: dict, kaggle_lists: dict
+) -> None:
+    app = KagApp(Config(kag_path=tmp_path))
+
+    async with app.run_test() as pilot:
+        await pilot.pause(0.3)
+        assert app.screen.query_one("#sign-in-source", Static).display is False

@@ -63,6 +63,7 @@ def block_real_http(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def signed_in_to_kaggle(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(auth, "kaggle_auth_status", lambda: (True, "test credentials"))
+    monkeypatch.setattr(auth, "browser_sign_in_blocker", lambda: None)
 
 
 @pytest.fixture
