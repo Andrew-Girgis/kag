@@ -131,10 +131,17 @@ def test_auth_status_rejects_kaggle_json_without_key(kaggle_home: Path) -> None:
     assert "missing username or key" in details
 
 
-def test_no_blocker_without_credentials_or_with_browser_sign_in(kaggle_home: Path) -> None:
-    assert browser_sign_in_blocker() is None
-
-    _write(kaggle_home / ".kaggle" / "credentials.json", '{"refresh_token": "x"}')
+@pytest.mark.parametrize("setup", ["none", "oauth", "token_file", "token_env"])
+def test_no_blocker_when_kaggle_can_fall_back_to_browser_sign_in(
+    kaggle_home: Path, monkeypatch: pytest.MonkeyPatch, setup: str
+) -> None:
+    kaggle_dir = kaggle_home / ".kaggle"
+    if setup != "none":
+        _write(kaggle_dir / "credentials.json", '{"refresh_token": "x"}')
+    if setup == "token_file":
+        _write(kaggle_dir / "access_token", "inactive")
+    elif setup == "token_env":
+        monkeypatch.setenv("KAGGLE_API_TOKEN", "inactive")
 
     assert browser_sign_in_blocker() is None
 
@@ -142,28 +149,28 @@ def test_no_blocker_without_credentials_or_with_browser_sign_in(kaggle_home: Pat
 @pytest.mark.parametrize(
     ("setup", "expected"),
     [
-        ("token_file", [".kaggle/access_token", "Delete it or save a new token there"]),
-        ("kaggle_json", [".kaggle/kaggle.json", "Delete it or replace its key"]),
-        ("token_env", ["KAGGLE_API_TOKEN variable", "restart kag"]),
+        ("kaggle_json", [".kaggle/kaggle.json before", "Delete it or replace its key"]),
         ("legacy_env", ["KAGGLE_USERNAME and KAGGLE_KEY variables", "restart kag"]),
         ("mixed", [".kaggle/kaggle.json and the KAGGLE_KEY variable", "restart kag"]),
+        ("token_over_kaggle_json", [".kaggle/kaggle.json before", "replace its key"]),
+        ("token_env_over_legacy_env", ["KAGGLE_USERNAME and KAGGLE_KEY", "restart kag"]),
     ],
 )
-def test_blocker_names_credentials_that_outrank_browser_sign_in(
+def test_blocker_names_legacy_keys_that_outrank_browser_sign_in(
     kaggle_home: Path, monkeypatch: pytest.MonkeyPatch, setup: str, expected: list[str]
 ) -> None:
     kaggle_dir = kaggle_home / ".kaggle"
     _write(kaggle_dir / "credentials.json", '{"refresh_token": "x"}')
-    if setup == "token_file":
-        _write(kaggle_dir / "access_token", "revoked")
-    elif setup == "kaggle_json":
+    if setup in ("kaggle_json", "token_over_kaggle_json"):
         _write(kaggle_dir / "kaggle.json", '{"username": "someone", "key": "revoked"}')
-    elif setup == "token_env":
-        monkeypatch.setenv("KAGGLE_API_TOKEN", "revoked")
-    elif setup == "legacy_env":
+    if setup == "token_over_kaggle_json":
+        _write(kaggle_dir / "access_token", "inactive")
+    if setup in ("legacy_env", "token_env_over_legacy_env"):
         monkeypatch.setenv("KAGGLE_USERNAME", "someone")
         monkeypatch.setenv("KAGGLE_KEY", "revoked")
-    else:
+    if setup == "token_env_over_legacy_env":
+        monkeypatch.setenv("KAGGLE_API_TOKEN", "inactive")
+    if setup == "mixed":
         _write(kaggle_dir / "kaggle.json", '{"username": "someone"}')
         monkeypatch.setenv("KAGGLE_KEY", "revoked")
 
