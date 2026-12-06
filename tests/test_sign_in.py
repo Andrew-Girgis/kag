@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from textual.widgets import ListView, Static
 
-from kag import auth, cli, new_command
+from kag import auth, cli, kaggle_sdk, new_command
 from kag.config import Config
 from kag.kaggle_api import Competition, KaggleFetchError
 from kag.screens import competition_list, sign_in
@@ -201,7 +201,9 @@ async def test_rejected_credentials_ask_to_sign_in_again_then_reload(
         )
 
         kaggle_lists["error"] = None
+        kaggle_sdk._api = object()
         await _choose(pilot, app, "opt-browser")
+        assert kaggle_sdk._api is None
         await pilot.pause(0.3)
         picker = app.screen
         assert isinstance(picker, CompetitionListScreen)

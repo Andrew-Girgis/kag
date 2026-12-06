@@ -8,7 +8,7 @@ from textual.command import CommandPalette, DiscoveryHit, Hit, Hits, Provider
 from textual.screen import Screen
 from textual.widgets import Header, Footer
 
-from . import __version__, auth
+from . import __version__, auth, kaggle_sdk
 from .config import THEME_ENV, Config, save_theme
 from .kaggle_api import Competition, is_valid_slug
 from .screens.access_required import AccessRequiredScreen
@@ -216,6 +216,7 @@ class KagApp(App):
         if result is None or not result.signed_in:
             self.exit()
             return
+        kaggle_sdk.reset()
         picker = next(
             (screen for screen in self.screen_stack if isinstance(screen, CompetitionListScreen)),
             None,
