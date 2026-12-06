@@ -8,7 +8,7 @@ from textual.command import CommandPalette, DiscoveryHit, Hit, Hits, Provider
 from textual.screen import Screen
 from textual.widgets import Header, Footer
 
-from . import __version__
+from . import __version__, auth
 from .config import THEME_ENV, Config, save_theme
 from .kaggle_api import Competition, is_valid_slug
 from .screens.access_required import AccessRequiredScreen
@@ -18,6 +18,7 @@ from .screens.existing_project import ExistingProjectScreen
 from .screens.confirm_download import ConfirmDownloadScreen
 from .screens.creating_project import CreatingProjectScreen
 from .screens.install_packages import InstallPackagesScreen
+from .screens.sign_in import MISSING, REJECTED, SignInScreen
 from .environment import follow_up, needs_prompt
 from .project import existing_project_dir
 from .theme import ALIASES, resolve_theme, theme_label, theme_names
@@ -118,6 +119,24 @@ class KagApp(App):
     #existing-options {
         margin: 1 0 0 0;
     }
+    #sign-in-dialog {
+        padding: 1 2;
+    }
+    #sign-in-title {
+        text-style: bold;
+    }
+    #sign-in-guidance, #sign-in-details, #sign-in-token, #sign-in-status {
+        padding: 1 0 0 0;
+    }
+    #sign-in-details {
+        color: $text-muted;
+    }
+    #sign-in-status {
+        color: $warning;
+    }
+    #sign-in-options {
+        margin: 1 0 0 0;
+    }
     #editor-title {
         text-style: bold;
         padding: 1 0;
@@ -161,6 +180,7 @@ class KagApp(App):
         self.initial_query = initial_query
         self.result: str | None = None
         self.messages: list[str] = []
+        self._signing_in = False
         self.theme, self._theme_warning = resolve_theme(config.theme)
         self._startup_warnings = [*config.warnings]
         if self._theme_warning:
@@ -172,10 +192,38 @@ class KagApp(App):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.push_screen(CompetitionListScreen(self.config, initial_query=self.initial_query))
+        signed_in, details = auth.kaggle_auth_status()
+        if signed_in:
+            self._open_picker()
+        else:
+            self._signing_in = True
+            self.push_screen(SignInScreen(MISSING, details), self._on_signed_in)
         self._check_for_update()
         for warning in self._startup_warnings:
             self.notify(warning, severity="warning", timeout=10)
+
+    def _open_picker(self) -> None:
+        self.push_screen(CompetitionListScreen(self.config, initial_query=self.initial_query))
+
+    def require_sign_in(self, details: str) -> None:
+        if self._signing_in:
+            return
+        self._signing_in = True
+        self.push_screen(SignInScreen(REJECTED, details), self._on_signed_in)
+
+    def _on_signed_in(self, result: SignInScreen.Finished | None) -> None:
+        self._signing_in = False
+        if result is None or not result.signed_in:
+            self.exit()
+            return
+        picker = next(
+            (screen for screen in self.screen_stack if isinstance(screen, CompetitionListScreen)),
+            None,
+        )
+        if picker is None:
+            self._open_picker()
+        else:
+            picker.reload_remote()
 
     def get_system_commands(self, screen: Screen) -> Iterable[SystemCommand]:
         yield SystemCommand(

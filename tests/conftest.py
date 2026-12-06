@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from kag import kaggle_sdk
+from kag import auth, kaggle_sdk
 
 
 def _is_kaggle_command(cmd: Sequence[str] | str) -> bool:
@@ -58,6 +58,11 @@ def block_real_http(monkeypatch: pytest.MonkeyPatch) -> None:
         raise AssertionError("tests must not make real HTTP requests")
 
     monkeypatch.setattr(requests.sessions.Session, "request", blocked_request)
+
+
+@pytest.fixture(autouse=True)
+def signed_in_to_kaggle(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(auth, "kaggle_auth_status", lambda: (True, "test credentials"))
 
 
 @pytest.fixture
