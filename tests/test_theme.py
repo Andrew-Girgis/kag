@@ -26,21 +26,29 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
-        ("terminal", "textual-ansi"),
+        ("terminal", "ansi-dark"),
         ("kag", "textual-dark"),
         (" Nord ", "nord"),
         ("catppuccin-mocha", "catppuccin-mocha"),
-        ("textual-ansi", "textual-ansi"),
+        ("textual-ansi", "ansi-dark"),
+        ("ansi-light", "ansi-light"),
     ],
 )
 def test_resolve_theme_accepts_aliases_and_builtins(name: str, expected: str) -> None:
     assert resolve_theme(name) == (expected, None)
 
 
+def test_every_theme_name_is_registered_in_textual(tmp_path: Path) -> None:
+    app = KagApp(Config(kag_path=tmp_path))
+
+    for name in theme_names():
+        app.theme = resolve_theme(name)[0]
+
+
 def test_unknown_theme_falls_back_to_terminal_with_a_warning() -> None:
     textual_name, warning = resolve_theme("nrod")
 
-    assert textual_name == "textual-ansi"
+    assert textual_name == "ansi-dark"
     assert warning is not None
     assert "'nrod'" in warning and "using terminal" in warning and "nord" in warning
 
@@ -49,7 +57,7 @@ def test_theme_names_lead_with_terminal_and_kag() -> None:
     names = theme_names()
 
     assert names[:2] == ["terminal", "kag"]
-    assert "textual-ansi" not in names and "textual-dark" not in names
+    assert "ansi-dark" not in names and "textual-dark" not in names
     assert "nord" in names
 
 
@@ -105,7 +113,7 @@ def test_save_theme_inserts_before_the_first_table(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("theme", "expected"),
-    [("terminal", "textual-ansi"), ("kag", "textual-dark"), ("nord", "nord")],
+    [("terminal", "ansi-dark"), ("kag", "textual-dark"), ("nord", "nord")],
 )
 def test_app_starts_with_the_configured_theme(tmp_path: Path, theme: str, expected: str) -> None:
     app = KagApp(Config(kag_path=tmp_path, theme=theme))
@@ -117,7 +125,7 @@ def test_app_starts_with_the_configured_theme(tmp_path: Path, theme: str, expect
 def test_app_warns_about_an_unknown_theme(tmp_path: Path) -> None:
     app = KagApp(Config(kag_path=tmp_path, theme="nrod"))
 
-    assert app.theme == "textual-ansi"
+    assert app.theme == "ansi-dark"
     assert len(app.messages) == 1 and "'nrod'" in app.messages[0]
 
 
@@ -132,7 +140,7 @@ def test_choosing_a_theme_applies_and_saves_it(
 
     app.choose_theme("terminal")
 
-    assert app.theme == "textual-ansi"
+    assert app.theme == "ansi-dark"
     assert saved == ["terminal"]
     assert "KAG_THEME is set" in notes[0]
 
@@ -145,7 +153,7 @@ async def test_theme_command_is_offered_in_terminal_mode(tmp_path: Path, stub_li
         await pilot.pause(0.2)
         titles = [command.title for command in app.get_system_commands(app.screen)]
 
-    assert app.ansi_color is True
+    assert app.native_ansi_color is True
     assert titles[0] == "Theme"
     assert titles.count("Theme") == 1
 
