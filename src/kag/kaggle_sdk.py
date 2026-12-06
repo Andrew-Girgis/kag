@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import contextlib
 import io
+import sys
 import threading
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from typing import Any, TypeVar
+
+from .auth import kaggle_config_dir
 
 T = TypeVar("T")
 
@@ -88,6 +91,17 @@ def reset() -> None:
     global _api
     with _API_LOCK:
         _api = None
+        _refresh_config_path()
+
+
+def _refresh_config_path() -> None:
+    module = sys.modules.get("kaggle.api.kaggle_api_extended")
+    api_class = getattr(module, "KaggleApi", None)
+    if api_class is None:
+        return
+    config_dir = kaggle_config_dir()
+    api_class.config_dir = str(config_dir)
+    api_class.config = str(config_dir / api_class.config_file)
 
 
 def sdk_version() -> str | None:

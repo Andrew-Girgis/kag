@@ -14,7 +14,7 @@ def is_auth_error(text: str | None) -> bool:
     return any(marker in lowered for marker in AUTH_ERROR_MARKERS)
 
 
-def _kaggle_config_dir() -> Path:
+def kaggle_config_dir() -> Path:
     config_dir = os.environ.get("KAGGLE_CONFIG_DIR")
     if config_dir:
         return Path(config_dir).expanduser()
@@ -55,7 +55,7 @@ def browser_sign_in_blocker() -> str | None:
 def _legacy_status() -> tuple[str | None, str | None, list[str]]:
     problems: list[str] = []
     file_values: dict[str, object] = {}
-    kaggle_json = _kaggle_config_dir() / "kaggle.json"
+    kaggle_json = kaggle_config_dir() / "kaggle.json"
     if kaggle_json.exists():
         file_values, problem = _read_kaggle_json(kaggle_json)
         if problem:

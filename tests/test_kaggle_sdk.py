@@ -242,3 +242,62 @@ def test_create_project_uses_prefetched_details_without_refetching(
 
     assert "Fetching competition details..." not in messages
     assert (tmp_path / "titanic" / "notes.md").read_text().startswith("# Titanic Prefetched")
+
+
+class _FakeKaggleApi:
+    config_file = "kaggle.json"
+    config_dir = "/stale/kaggle"
+    config = "/stale/kaggle/kaggle.json"
+
+
+@pytest.fixture
+def fake_kaggle_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[type[_FakeKaggleApi]]:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for name in ("KAGGLE_CONFIG_DIR", "XDG_CONFIG_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+    api_class = type("KaggleApi", (_FakeKaggleApi,), {})
+    monkeypatch.setitem(
+        sys.modules, "kaggle.api.kaggle_api_extended", SimpleNamespace(KaggleApi=api_class)
+    )
+    yield api_class
+
+
+def test_reset_points_the_loaded_library_at_kaggle_home_once_it_exists(
+    tmp_path: Path, fake_kaggle_module: type[_FakeKaggleApi]
+) -> None:
+    (tmp_path / ".kaggle").mkdir()
+
+    kaggle_sdk.reset()
+
+    assert fake_kaggle_module.config_dir == str(tmp_path / ".kaggle")
+    assert fake_kaggle_module.config == str(tmp_path / ".kaggle" / "kaggle.json")
+
+
+def test_reset_keeps_the_xdg_config_dir_while_kaggle_home_is_missing(
+    tmp_path: Path, fake_kaggle_module: type[_FakeKaggleApi]
+) -> None:
+    kaggle_sdk.reset()
+
+    assert fake_kaggle_module.config == str(tmp_path / ".config" / "kaggle" / "kaggle.json")
+
+
+def test_reset_follows_kaggle_config_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_kaggle_module: type[_FakeKaggleApi]
+) -> None:
+    (tmp_path / ".kaggle").mkdir()
+    monkeypatch.setenv("KAGGLE_CONFIG_DIR", str(tmp_path / "custom"))
+
+    kaggle_sdk.reset()
+
+    assert fake_kaggle_module.config == str(tmp_path / "custom" / "kaggle.json")
+
+
+def test_reset_without_the_library_loaded_does_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delitem(sys.modules, "kaggle.api.kaggle_api_extended", raising=False)
+
+    kaggle_sdk.reset()
+
+    assert kaggle_sdk._api is None
