@@ -30,7 +30,7 @@ dependencies = [
     "packaging>=24.0",
     "requests>=2.32.0",
     "rich>=15.0.0",
-    "textual>=8.2.3",
+    "textual>=8.2.5",
 ]
 
 [dependency-groups]

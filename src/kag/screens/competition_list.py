@@ -25,7 +25,7 @@ class RowLabel(Label):
 
     def render(self) -> Text:
         item = self.parent
-        if self.app.ansi_color and isinstance(item, ListItem) and item.highlighted:
+        if self.app.native_ansi_color and isinstance(item, ListItem) and item.highlighted:
             return Text(self.colored.plain)
         return self.colored
 

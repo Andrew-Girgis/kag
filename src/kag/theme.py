@@ -5,7 +5,8 @@ from textual.theme import BUILTIN_THEMES
 TERMINAL = "terminal"
 KAG = "kag"
 DEFAULT_THEME = TERMINAL
-ALIASES = {TERMINAL: "textual-ansi", KAG: "textual-dark"}
+ALIASES = {TERMINAL: "ansi-dark", KAG: "textual-dark"}
+LEGACY_ALIASES = {"textual-ansi": TERMINAL}
 LABELS = {textual_name: name for name, textual_name in ALIASES.items()}
 
 
@@ -20,6 +21,7 @@ def theme_label(textual_name: str) -> str:
 
 def resolve_theme(name: str) -> tuple[str, str | None]:
     normalized = name.strip().lower()
+    normalized = LEGACY_ALIASES.get(normalized, normalized)
     if normalized in ALIASES:
         return ALIASES[normalized], None
     if normalized in BUILTIN_THEMES:

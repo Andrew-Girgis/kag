@@ -31,3 +31,23 @@ jobs:
 
       - name: Test
         run: uv run pytest
+
+  latest-deps:
+    name: Tests with newest dependencies
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install Python
+        run: uv python install 3.11
+
+      - name: Install newest allowed dependencies
+        run: uv sync --upgrade
+
+      - name: Test
+        run: uv run pytest
