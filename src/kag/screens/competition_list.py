@@ -6,6 +6,7 @@ from textual.binding import Binding
 from textual.message import Message
 from rich.text import Text
 import time
+from ..auth import is_auth_error
 from ..config import Config
 from ..kaggle_api import (
     Competition,
@@ -209,9 +210,12 @@ class CompetitionListScreen(Screen):
     def _remote_error_text(self) -> Text:
         text = Text()
         text.append("⚠ Kaggle competitions unavailable\n", style="bold red")
-        text.append("Could not reach Kaggle or authenticate with Kaggle.\n")
+        text.append("Could not load competitions from Kaggle.\n")
+        error_lines = (self._remote_error or "").strip().splitlines()
+        if error_lines:
+            text.append(f"Kaggle said: {error_lines[-1]}\n", style="dim")
         text.append("Local notebooks are still available.\n", style="green")
-        text.append("Fix: check Wi-Fi/auth, then run ")
+        text.append("Fix: check your internet connection, then run ")
         text.append("kag doctor", style="bold cyan")
         text.append(".")
         return text
@@ -220,7 +224,7 @@ class CompetitionListScreen(Screen):
         text = Text()
         text.append("⚠ Could not load more competitions\n", style="bold red")
         text.append("Loaded competitions are still available.\n", style="green")
-        text.append("Fix: check Wi-Fi/auth, then run ")
+        text.append("Fix: check your internet connection, then run ")
         text.append("kag doctor", style="bold cyan")
         text.append(".")
         return text
@@ -313,6 +317,15 @@ class CompetitionListScreen(Screen):
         self._loading = False
         self._stop_spinner()
         self._render_results(self._query)
+        if error and is_auth_error(error):
+            self.app.require_sign_in(error)
+
+    def reload_remote(self) -> None:
+        self._loading = True
+        self._remote_error = None
+        self._start_spinner("Searching Kaggle competitions...")
+        self._render_results(self._query)
+        self._load_remote()
 
     @work(thread=True)
     def _load_more_all(self) -> None:

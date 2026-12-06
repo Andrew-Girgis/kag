@@ -7,7 +7,7 @@ import threading
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import context, environment
+from . import auth, context, environment
 from .config import Config
 from .kaggle_api import Competition, check_competition_access, is_valid_slug
 from .kaggle_sdk import CompetitionDetails
@@ -167,6 +167,13 @@ def run_new(argv: list[str]) -> int:
     cli_error = check_kaggle_cli()
     if cli_error:
         return finish({"status": "error", "message": cli_error}, EXIT_ERROR)
+
+    signed_in, auth_details = auth.kaggle_auth_status()
+    if not signed_in:
+        return finish(
+            {"status": "error", "message": f"Not signed in to Kaggle: {auth_details}"},
+            EXIT_ERROR,
+        )
 
     editor, editor_error = _resolve_editor(config, args.editor)
     if editor_error:

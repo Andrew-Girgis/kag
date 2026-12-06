@@ -1,0 +1,144 @@
+from __future__ import annotations
+
+import subprocess
+
+from rich.text import Text
+from textual.app import App, ComposeResult, SuspendNotSupported
+from textual.binding import Binding
+from textual.containers import Vertical
+from textual.screen import Screen
+from textual.widgets import Label, ListItem, ListView, Static
+
+from .. import auth
+from ..kaggle_api import kaggle_command
+
+MISSING = "missing"
+REJECTED = "rejected"
+TOKEN_URL = "https://www.kaggle.com/settings/api"
+
+
+def browser_sign_in(app: App, args: list[str]) -> int | None:
+    try:
+        with app.suspend():
+            print("Signing in to Kaggle. kag will come back when you're done.\n", flush=True)
+            return subprocess.run(kaggle_command("auth", "login", *args)).returncode
+    except SuspendNotSupported:
+        return None
+
+
+def token_help() -> Text:
+    text = Text()
+    text.append("Use an API token\n", style="bold")
+    text.append("1. Open ")
+    text.append(TOKEN_URL, style="bold cyan")
+    text.append(" and click Generate New Token under API.\n")
+    text.append("2. Save the token, and nothing else, in the file ")
+    text.append("~/.kaggle/access_token", style="bold")
+    text.append(" (create the .kaggle folder if needed).\n")
+    text.append("3. Choose Check again below.\n")
+    text.append("You can also set KAGGLE_API_TOKEN before starting kag.", style="dim")
+    return text
+
+
+class SignInScreen(Screen):
+    BINDINGS = [
+        Binding("escape", "quit", "Quit", show=True),
+    ]
+
+    class Finished:
+        def __init__(self, signed_in: bool):
+            self.signed_in = signed_in
+
+    def __init__(self, reason: str = MISSING, details: str = "", **kwargs):
+        super().__init__(**kwargs)
+        self.reason = reason
+        self.details = details
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="sign-in-dialog"):
+            if self.reason == REJECTED:
+                yield Static("Sign in to Kaggle again", id="sign-in-title")
+                yield Static(
+                    "Kaggle didn't accept your saved sign-in. It may have expired or been revoked.",
+                    id="sign-in-guidance",
+                )
+            else:
+                yield Static("Sign in to Kaggle", id="sign-in-title")
+                yield Static(
+                    "kag needs your Kaggle account to list competitions and download their "
+                    "data. You only need to do this once.",
+                    id="sign-in-guidance",
+                )
+            yield Static(self._details_text(), id="sign-in-details")
+            yield Static(token_help(), id="sign-in-token")
+            yield Static("", id="sign-in-status")
+            yield ListView(
+                ListItem(Label("Sign in with your browser"), id="opt-browser"),
+                ListItem(Label("Use an API token instead"), id="opt-token"),
+                ListItem(Label("Check again"), id="opt-check"),
+                ListItem(Label("Quit"), id="opt-quit"),
+                id="sign-in-options",
+            )
+
+    def on_mount(self) -> None:
+        self.query_one("#sign-in-token", Static).display = False
+        self.query_one("#sign-in-details", Static).display = bool(self._details_text())
+        self.query_one("#sign-in-status", Static).display = False
+        options = self.query_one("#sign-in-options", ListView)
+        options.index = 0
+        options.focus()
+
+    def _details_text(self) -> str:
+        if not self.details or self.details.startswith("no credentials found"):
+            return ""
+        return f"Kaggle said: {self.details}"
+
+    def _set_status(self, message: str) -> None:
+        status = self.query_one("#sign-in-status", Static)
+        status.update(message)
+        status.display = bool(message)
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        item_id = event.item.id
+        if item_id == "opt-browser":
+            self._sign_in_with_browser()
+        elif item_id == "opt-token":
+            self.query_one("#sign-in-token", Static).display = True
+            self._set_status("")
+        elif item_id == "opt-check":
+            self._check_again()
+        elif item_id == "opt-quit":
+            self.action_quit()
+
+    def _sign_in_with_browser(self) -> None:
+        args = ["--force"] if self.reason == REJECTED else []
+        returncode = browser_sign_in(self.app, args)
+        if returncode is None:
+            self._set_status(
+                "kag can't open the sign-in here. Run `kag login` in another terminal, "
+                "then choose Check again."
+            )
+            return
+        signed_in, details = auth.kaggle_auth_status()
+        if signed_in and (returncode == 0 or self.reason == MISSING):
+            self.dismiss(SignInScreen.Finished(signed_in=True))
+            return
+        self._set_status(
+            "Sign-in didn't finish. Try again, or use an API token instead."
+            if signed_in or details.startswith("no credentials found")
+            else f"Sign-in didn't finish: {details}"
+        )
+
+    def _check_again(self) -> None:
+        signed_in, details = auth.kaggle_auth_status()
+        if signed_in:
+            self.dismiss(SignInScreen.Finished(signed_in=True))
+            return
+        self._set_status(
+            "Still no Kaggle credentials found."
+            if details.startswith("no credentials found")
+            else f"Still not signed in: {details}"
+        )
+
+    def action_quit(self) -> None:
+        self.dismiss(SignInScreen.Finished(signed_in=False))
