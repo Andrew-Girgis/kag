@@ -303,6 +303,61 @@ def test_doctor_reports_bundled_cli(
     assert checks["kaggle auth probe"]["ok"] is True
 
 
+def test_doctor_shows_only_the_cli_version_when_kaggle_prints_a_sign_in_banner(
+    kaggle_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    completed_process: type[SimpleNamespace],
+) -> None:
+    banner = (
+        "Authentication required to call the Kaggle API.\n\nFirst, ...\n    kaggle auth login\n"
+    )
+
+    def fake_run(cmd: list[str], *args: object, **kwargs: object) -> object:
+        if cmd[1:] == ["-P", "-m", "kaggle", "--version"]:
+            return completed_process(returncode=0, stdout=f"{banner}Kaggle CLI 2.2.5\n", stderr="")
+        return completed_process(returncode=1, stdout=banner, stderr="")
+
+    monkeypatch.setattr(cli.shutil, "which", lambda cmd: None)
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+
+    cli.doctor_command(json_output=True)
+
+    checks = {check["name"]: check for check in json.loads(capsys.readouterr().out)["checks"]}
+    assert checks["kaggle CLI"]["details"] == "bundled with kag (Kaggle CLI 2.2.5)"
+
+
+MISSING_SIX = (
+    "Traceback (most recent call last):\n"
+    '  File "<frozen runpy>", line 189, in _run_module_as_main\n'
+    '  File ".../kaggle/models/upload_file.py", line 22, in <module>\n'
+    "    import six\n"
+    "ModuleNotFoundError: No module named 'six'\n"
+)
+
+
+def test_doctor_fails_the_cli_check_and_shows_the_error_when_the_cli_crashes(
+    kaggle_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    completed_process: type[SimpleNamespace],
+) -> None:
+    def fake_run(cmd: list[str], *args: object, **kwargs: object) -> object:
+        return completed_process(returncode=1, stdout="", stderr=MISSING_SIX)
+
+    monkeypatch.setattr(cli.shutil, "which", lambda cmd: None)
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+
+    exit_code = cli.doctor_command(json_output=True)
+
+    checks = {check["name"]: check for check in json.loads(capsys.readouterr().out)["checks"]}
+    assert exit_code == 1
+    assert checks["kaggle CLI"]["status"] == "fail"
+    assert "No module named 'six'" in checks["kaggle CLI"]["details"]
+    assert "uv tool install --force kag" in checks["kaggle CLI"]["details"]
+    assert checks["kaggle auth probe"]["details"] == "ModuleNotFoundError: No module named 'six'"
+
+
 def test_login_runs_bundled_auth_login_then_verifies(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

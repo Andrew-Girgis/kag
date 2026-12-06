@@ -141,7 +141,10 @@ def _first_output_line(*outputs: str | None) -> str:
     for output in outputs:
         text = (output or "").strip()
         if text:
-            return text.splitlines()[0]
+            lines = [line.strip() for line in text.splitlines() if line.strip()]
+            if lines[0].startswith("Traceback"):
+                return lines[-1]
+            return lines[0]
     return ""
 
 
@@ -344,6 +347,7 @@ def doctor_command(json_output: bool = False) -> int:
     cli_available = bundled_kaggle_available()
     if cli_available:
         version = "unknown"
+        cli_error = ""
         try:
             proc = subprocess.run(
                 kaggle_command("--version"),
@@ -352,10 +356,24 @@ def doctor_command(json_output: bool = False) -> int:
                 timeout=10,
             )
             if proc.returncode == 0:
-                version = proc.stdout.strip() or "unknown"
+                lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+                version = next(
+                    (line for line in reversed(lines) if line.startswith("Kaggle CLI")),
+                    lines[-1] if lines else "unknown",
+                )
+            else:
+                cli_error = _first_output_line(proc.stderr, proc.stdout) or "command failed"
         except Exception:
             pass
-        add_check("kaggle CLI", True, f"bundled with kag ({version})")
+        if cli_error:
+            add_check(
+                "kaggle CLI",
+                False,
+                f"bundled Kaggle CLI failed to start: {cli_error}; "
+                "reinstall with `uv tool install --force kag`",
+            )
+        else:
+            add_check("kaggle CLI", True, f"bundled with kag ({version})")
     else:
         add_check("kaggle CLI", False, f"{KAGGLE_CLI_MISSING}: uv tool install --force kag")
 
