@@ -52,7 +52,43 @@ jobs:
       - name: Check the Kaggle library and bundled CLI load
         run: |
           uv run python -c "import kaggle"
-          uv run python -P -m kaggle --version
+          uv run python - <<'PY'
+          import os
+          import subprocess
+          import tempfile
+
+          from kag.kaggle_api import kaggle_command
+
+          env = {
+              key: value
+              for key, value in os.environ.items()
+              if not key.startswith("KAGGLE_") and key != "XDG_CONFIG_HOME"
+          }
+          env.update(HOME=tempfile.mkdtemp(), BROWSER="true")
+
+          version = subprocess.run(
+              kaggle_command("--version"), capture_output=True, text=True, env=env, timeout=60
+          )
+          print(version.stdout + version.stderr)
+          assert version.returncode == 0
+          assert version.stdout.startswith("Kaggle CLI "), "bundled CLI printed more than its version"
+          assert "Authentication required" not in version.stdout + version.stderr
+
+          login = subprocess.run(
+              kaggle_command("auth", "login", "--no-launch-browser"),
+              stdin=subprocess.DEVNULL,
+              capture_output=True,
+              text=True,
+              env=env,
+              timeout=60,
+          )
+          output = login.stdout + login.stderr
+          print(output)
+          assert "verification code" in login.stdout
+          assert "Authentication required" not in output
+          assert "closed file" not in output, "stdin was closed before the code prompt"
+          assert "EOFError" in login.stderr, "the code prompt did not read stdin"
+          PY
 
       - name: Test
         run: uv run pytest

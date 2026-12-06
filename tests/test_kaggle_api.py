@@ -532,11 +532,50 @@ def test_list_competitions_page_ignores_token_text_after_header(
     assert has_more is False
 
 
+def test_bundled_cli_runs_as_kaggle_and_keeps_stdin_open(
+    run_bundled_cli_with_fake_kaggle: Callable[..., subprocess.CompletedProcess[str]],
+) -> None:
+    completed = run_bundled_cli_with_fake_kaggle(
+        "auth", "login", "--no-launch-browser", stdin="abc123\n"
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "Authentication required" not in completed.stdout
+    assert "argv0 during import: kaggle\n" in completed.stdout
+    assert "args: ['auth', 'login', '--no-launch-browser']\n" in completed.stdout
+    assert "code: abc123\n" in completed.stdout
+
+
+def test_bundled_cli_returns_the_kaggle_exit_code(
+    run_bundled_cli_with_fake_kaggle: Callable[..., subprocess.CompletedProcess[str]],
+) -> None:
+    completed = run_bundled_cli_with_fake_kaggle("auth", "login", stdin="bad\n")
+
+    assert completed.returncode == 1
+
+
 def test_conftest_blocks_real_bundled_cli_invocations() -> None:
     with pytest.raises(AssertionError, match="real kaggle CLI"):
         subprocess.run(kaggle_api.kaggle_command("--version"))
     with pytest.raises(AssertionError, match="real kaggle CLI"):
         subprocess.Popen(kaggle_api.kaggle_command("--version"))
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        ["kaggle", "--version"],
+        ["/usr/bin/kaggle.exe", "--version"],
+        ["python", "-m", "kaggle", "--version"],
+        ["python", "-P", "-m", "kaggle.cli", "--version"],
+        ["python", "-P", "-c", "from kaggle.cli import main; main()", "--version"],
+        ["python", "-c", "import kaggle"],
+        "python -P -c 'import kaggle'",
+    ],
+)
+def test_conftest_blocks_every_form_of_the_kaggle_cli(cmd: list[str] | str) -> None:
+    with pytest.raises(AssertionError, match="real kaggle CLI"):
+        subprocess.run(cmd)
 
 
 @pytest.mark.parametrize(

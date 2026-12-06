@@ -1,25 +1,37 @@
 from __future__ import annotations
 
+import os
+import re
 import subprocess
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 import requests
 
-from kag import auth, kaggle_sdk
+from kag import auth, kaggle_api, kaggle_sdk
+
+_REAL_POPEN = subprocess.Popen
+
+
+IMPORTS_KAGGLE = re.compile(r"\b(?:from|import)\s+kaggle\b")
 
 
 def _is_kaggle_command(cmd: Sequence[str] | str) -> bool:
     if isinstance(cmd, str):
-        return cmd.startswith("kaggle ") or " -m kaggle" in cmd
-    parts = list(cmd)
+        return cmd.startswith("kaggle ") or " -m kaggle" in cmd or bool(IMPORTS_KAGGLE.search(cmd))
+    parts = [str(part) for part in cmd]
     if not parts:
         return False
-    if Path(str(parts[0])).name == "kaggle":
+    if Path(parts[0]).stem == "kaggle":
         return True
-    return any(parts[i : i + 2] == ["-m", "kaggle"] for i in range(1, min(len(parts), 4)))
+    for flag, value in zip(parts[1:5], parts[2:6]):
+        if flag == "-m" and value.split(".")[0] == "kaggle":
+            return True
+        if flag == "-c" and IMPORTS_KAGGLE.search(value):
+            return True
+    return False
 
 
 @pytest.fixture(autouse=True)
@@ -69,3 +81,84 @@ def signed_in_to_kaggle(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def completed_process() -> type[SimpleNamespace]:
     return SimpleNamespace
+
+
+FAKE_KAGGLE_INIT = """\
+import os
+import sys
+
+IMPORT_ARGV0 = sys.argv[0]
+if os.path.splitext(os.path.basename(IMPORT_ARGV0.replace("\\\\", "/")))[0] != "kaggle":
+    print("Authentication required to call the Kaggle API.")
+    try:
+        exit(1)
+    except SystemExit:
+        pass
+"""
+
+FAKE_KAGGLE_CLI = """\
+import sys
+
+import kaggle
+
+
+def main() -> None:
+    print("fake kaggle")
+    print(f"argv0 during import: {kaggle.IMPORT_ARGV0}")
+    print(f"args: {sys.argv[1:]}")
+    try:
+        code = input()
+    except ValueError as error:
+        print(error)
+        exit(1)
+    print(f"code: {code}")
+    if code == "bad":
+        exit(1)
+"""
+
+FAKE_KAGGLE_MAIN = """\
+from kaggle.cli import main
+
+if __name__ == "__main__":
+    main()
+"""
+
+
+@pytest.fixture
+def run_bundled_cli_with_fake_kaggle(
+    tmp_path: Path,
+) -> Callable[..., subprocess.CompletedProcess[str]]:
+    package = tmp_path / "fake-site" / "kaggle"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text(FAKE_KAGGLE_INIT)
+    (package / "cli.py").write_text(FAKE_KAGGLE_CLI)
+    (package / "__main__.py").write_text(FAKE_KAGGLE_MAIN)
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("KAGGLE_") and key != "XDG_CONFIG_HOME"
+    }
+    env["PYTHONPATH"] = str(package.parent)
+    env["HOME"] = str(home)
+
+    def run(*args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
+        command = kaggle_api.kaggle_command(*args)
+        with _REAL_POPEN(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+            cwd=tmp_path,
+        ) as process:
+            stdout, stderr = process.communicate(stdin, timeout=30)
+        completed = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+        assert completed.stdout.startswith(("fake kaggle", "Authentication required")), (
+            completed.stdout + completed.stderr
+        )
+        return completed
+
+    return run
