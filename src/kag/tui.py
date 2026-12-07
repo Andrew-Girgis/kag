@@ -1,5 +1,6 @@
 from collections.abc import Iterable
 from functools import partial
+from typing import cast
 
 from textual import work
 from textual.app import App, ComposeResult, SystemCommand
@@ -35,14 +36,18 @@ class ThemeProvider(Provider):
 
     async def discover(self) -> Hits:
         for label, name in self.commands:
-            yield DiscoveryHit(label, partial(self.app.choose_theme, name))
+            yield DiscoveryHit(label, partial(cast("KagApp", self.app).choose_theme, name))
 
     async def search(self, query: str) -> Hits:
         matcher = self.matcher(query)
         for label, name in self.commands:
             score = matcher.match(label)
             if score > 0:
-                yield Hit(score, matcher.highlight(label), partial(self.app.choose_theme, name))
+                yield Hit(
+                    score,
+                    matcher.highlight(label),
+                    partial(cast("KagApp", self.app).choose_theme, name),
+                )
 
 
 class KagApp(App):

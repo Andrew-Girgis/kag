@@ -25,9 +25,13 @@ def _html_to_markdown(html: str, base_url: str) -> str:
 
     soup = BeautifulSoup(html, "html.parser")
     for anchor in soup.select("a[href]"):
-        anchor["href"] = urljoin(base_url, anchor["href"])
+        href = anchor.get("href")
+        if isinstance(href, str):
+            anchor["href"] = urljoin(base_url, href)
     for image in soup.select("img[src]"):
-        image["src"] = urljoin(base_url, image["src"])
+        src = image.get("src")
+        if isinstance(src, str):
+            image["src"] = urljoin(base_url, src)
     markdown = markdownify(str(soup), heading_style="ATX", bullets="-")
     markdown = "\n".join(line.rstrip() for line in markdown.splitlines())
     markdown = markdown.replace("\\*\\*", "**")

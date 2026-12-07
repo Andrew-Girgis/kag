@@ -17,6 +17,10 @@ from ..kaggle_api import (
 )
 
 from datetime import datetime
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from ..tui import KagApp
 
 
 class RowLabel(Label):
@@ -318,7 +322,7 @@ class CompetitionListScreen(Screen):
         self._stop_spinner()
         self._render_results(self._query)
         if error and is_auth_error(error):
-            self.app.require_sign_in(error)
+            cast("KagApp", self.app).require_sign_in(error)
 
     def reload_remote(self) -> None:
         self._loading = True

@@ -5,7 +5,7 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 
 from .kaggle_api import kaggle_command
@@ -25,7 +25,7 @@ def remote_session_reason() -> str | None:
 
 
 @contextmanager
-def catch_interrupt() -> Iterator[threading.Event]:
+def catch_interrupt() -> Generator[threading.Event, None, None]:
     interrupted = threading.Event()
     if threading.current_thread() is not threading.main_thread():
         yield interrupted
