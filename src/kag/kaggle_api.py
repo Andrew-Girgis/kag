@@ -26,8 +26,13 @@ MAX_FILE_LIST_PAGES = 50
 KAGGLE_CLI_MISSING = "The Kaggle CLI bundled with kag is missing; reinstall kag"
 
 
+KAGGLE_CLI_BOOTSTRAP = (
+    "import sys; sys.argv[0] = 'kaggle'; from kaggle.cli import main; sys.exit(main())"
+)
+
+
 def kaggle_command(*args: str) -> list[str]:
-    return [sys.executable, "-P", "-m", "kaggle", *args]
+    return [sys.executable, "-P", "-c", KAGGLE_CLI_BOOTSTRAP, *args]
 
 
 def bundled_kaggle_available() -> bool:
