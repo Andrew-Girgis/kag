@@ -44,6 +44,7 @@
 - `uv run python -m kag.cli` - Run the app locally
 - `uv run ruff check src/ tests/` - Lint
 - `uv run ruff format src/ tests/` - Format
+- `uv run ty check src/` - Type check
 - `uv run pytest` - Run tests
 
 ## External Dependencies

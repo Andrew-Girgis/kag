@@ -6,6 +6,7 @@ from textual.widgets import Static, Label, ListView, ListItem
 
 from ..kaggle_api import (
     Competition,
+    CompetitionFile,
     FileListResult,
     check_competition_access,
     list_competition_files,
@@ -34,7 +35,7 @@ class ConfirmDownloadScreen(Screen):
     def __init__(self, competition: Competition, **kwargs):
         super().__init__(**kwargs)
         self.competition = competition
-        self.files: list[str] = []
+        self.files: list[CompetitionFile] = []
         self._files_listed = False
         self._checking_access = False
 

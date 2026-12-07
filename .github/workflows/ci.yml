@@ -29,6 +29,9 @@ jobs:
       - name: Check formatting
         run: uv run ruff format --check src/ tests/
 
+      - name: Type check
+        run: uv run ty check --error-on-warning src/
+
   test:
     name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}

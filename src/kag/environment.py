@@ -250,11 +250,15 @@ def setup_environment(
         )
     packages = planned_packages(project_dir, config)
     commands = install_commands(config.environment, packages)
-    base = {"packages": packages, "install_command": describe(commands)}
+    install_command = describe(commands)
     if not _should_run(config, project_dir):
-        return EnvironmentResult(status="exists", **base)
+        return EnvironmentResult(
+            status="exists", packages=packages, install_command=install_command
+        )
     if not install:
-        return EnvironmentResult(status="not_installed", **base)
+        return EnvironmentResult(
+            status="not_installed", packages=packages, install_command=install_command
+        )
     venv_existed = (project_dir / VENV_NAME).exists()
 
     log_path = project_dir / LOG_PATH
@@ -274,8 +278,16 @@ def setup_environment(
             if code != 0:
                 if not venv_existed:
                     shutil.rmtree(project_dir / VENV_NAME, ignore_errors=True)
-                return EnvironmentResult(status="failed", log=log, message=message, **base)
-    return EnvironmentResult(status="installed", log=log, **base)
+                return EnvironmentResult(
+                    status="failed",
+                    packages=packages,
+                    install_command=install_command,
+                    log=log,
+                    message=message,
+                )
+    return EnvironmentResult(
+        status="installed", packages=packages, install_command=install_command, log=log
+    )
 
 
 def follow_up(result: EnvironmentResult, project_dir: Path) -> str | None:

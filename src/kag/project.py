@@ -8,7 +8,7 @@ import unicodedata
 import zipfile
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import BinaryIO
+from typing import IO
 
 from .config import Config
 from .kaggle_api import (
@@ -282,7 +282,7 @@ def _safe_zip_target(member_name: str, destination: Path) -> Path | None:
     return target
 
 
-def _copy_with_cancel(source: BinaryIO, output: BinaryIO, cancel: threading.Event | None) -> None:
+def _copy_with_cancel(source: IO[bytes], output: IO[bytes], cancel: threading.Event | None) -> None:
     while True:
         if cancel is not None and cancel.is_set():
             raise ProjectCreationCancelled("Project setup cancelled")

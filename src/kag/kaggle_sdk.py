@@ -6,7 +6,7 @@ import sys
 import threading
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import Any, SupportsIndex, SupportsInt, TypeVar
 
 from .auth import kaggle_config_dir
 
@@ -122,8 +122,10 @@ def _slug(ref: object) -> str:
 
 
 def _optional_int(value: object) -> int | None:
+    if not isinstance(value, (str, bytes, SupportsInt, SupportsIndex)):
+        return None
     try:
-        number = int(value)  # type: ignore[call-overload]
+        number = int(value)
     except (TypeError, ValueError):
         return None
     return number if number > 0 else None
