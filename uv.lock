@@ -228,7 +228,7 @@ wheels = [
 
 [[package]]
 name = "kag"
-version = "0.2.3rc3"
+version = "0.2.3rc4"
 source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },
