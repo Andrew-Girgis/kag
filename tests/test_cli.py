@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -540,6 +542,80 @@ def test_login_explains_credentials_that_outrank_browser_sign_in(
     assert "Kaggle uses ~/.kaggle/kaggle.json first." in err
 
 
+@pytest.mark.parametrize(
+    ("args", "login_args"),
+    [
+        (["--code"], ["--no-launch-browser"]),
+        (["--no-launch-browser"], ["--no-launch-browser"]),
+        (["--code", "--no-launch-browser", "--force"], ["--no-launch-browser", "--force"]),
+    ],
+)
+def test_login_code_runs_the_paste_code_flow(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    completed_process: type[SimpleNamespace],
+    args: list[str],
+    login_args: list[str],
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], *args: object, **kwargs: object) -> object:
+        calls.append(cmd)
+        if any("login" in call for call in calls):
+            return completed_process(returncode=0, stdout="ref,deadline\n", stderr="")
+        return completed_process(returncode=1, stdout="Authentication required", stderr="")
+
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+
+    assert cli.login_command(args) == 0
+    login_calls = [call for call in calls if "login" in call]
+    assert login_calls == [cli.kaggle_command("auth", "login", *login_args)]
+    assert "localhost refused to connect" not in capsys.readouterr().out
+
+
+def test_login_in_the_browser_says_what_to_do_if_localhost_is_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    completed_process: type[SimpleNamespace],
+) -> None:
+    printed_before_login: list[str] = []
+
+    def fake_run(cmd: list[str], *args: object, **kwargs: object) -> object:
+        if "login" in cmd:
+            printed_before_login.append(capsys.readouterr().out)
+        return completed_process(returncode=0, stdout="ref,deadline\n", stderr="")
+
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+
+    assert cli.login_command(["--force"]) == 0
+    assert len(printed_before_login) == 1
+    assert '"localhost refused to connect"' in printed_before_login[0]
+    assert "Ctrl+C" in printed_before_login[0]
+    assert "`kag login --code`" in printed_before_login[0]
+
+
+def test_login_ctrl_c_reports_cancelled_sign_in(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    completed_process: type[SimpleNamespace],
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], *args: object, **kwargs: object) -> object:
+        calls.append(cmd)
+        if "login" in cmd:
+            os.kill(os.getpid(), signal.SIGINT)
+            return completed_process(returncode=0, stdout="", stderr="")
+        return completed_process(returncode=1, stdout="Authentication required", stderr="")
+
+    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+
+    assert cli.login_command(["--code"]) == 130
+    assert "Sign-in cancelled." in capsys.readouterr().err
+    assert sum("login" in call for call in calls) == 1
+    assert len(calls) == 2
+
+
 def test_login_help_does_not_run_kaggle(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -549,7 +625,16 @@ def test_login_help_does_not_run_kaggle(
     monkeypatch.setattr(cli.subprocess, "run", fail_if_called)
 
     assert cli.login_command(["--help"]) == 0
-    assert capsys.readouterr().out == cli.LOGIN_HELP_TEXT + "\n"
+    out = capsys.readouterr().out
+    assert out == cli.LOGIN_HELP_TEXT + "\n"
+    assert "--code" in out
+    assert "--no-launch-browser" in out
+    assert "localhost refused to connect" in out
+
+
+def test_main_help_mentions_login_code(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.run_command(["--help"]) == 0
+    assert "kag login [--code]" in capsys.readouterr().out
 
 
 def test_kaggle_passthrough_runs_bundled_cli_with_arguments(

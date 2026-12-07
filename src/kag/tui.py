@@ -125,7 +125,8 @@ class KagApp(App):
     #sign-in-title {
         text-style: bold;
     }
-    #sign-in-guidance, #sign-in-details, #sign-in-source, #sign-in-token, #sign-in-status {
+    #sign-in-guidance, #sign-in-details, #sign-in-remote, #sign-in-source, #sign-in-token,
+    #sign-in-status {
         padding: 1 0 0 0;
     }
     #sign-in-details {

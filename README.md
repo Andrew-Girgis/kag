@@ -91,6 +91,14 @@ This runs the Kaggle CLI bundled with kag (`kaggle auth login`) and caches crede
 - API token: `KAGGLE_API_TOKEN`, or the token saved to `~/.kaggle/access_token`
 - Legacy: `KAGGLE_USERNAME` + `KAGGLE_KEY`, or `~/.kaggle/kaggle.json` containing `username` and `key`
 
+**Over SSH or remote desktop**, or if the browser ends at "localhost refused to connect", sign in with a code instead. The browser sign-in sends you back to a local address on the machine running kag, so it only works when the browser runs there too. With a code, you open the link in a browser on any device, sign in, and paste the code it shows back into the terminal:
+
+```bash
+kag login --code
+```
+
+The sign-in screen in `kag` has the same option, **Sign in with a code (SSH or remote)**, and lists it first when it can tell you're connected over SSH or there's no display. Press Ctrl+C during either sign-in to cancel and go back to the sign-in screen.
+
 ### 3. Verify your environment
 
 ```bash
@@ -177,7 +185,7 @@ Commands are words; options such as `--force` or `--json` modify them.
 kag [query]                  # open the picker, optionally searching
 kag search <query>           # same, and works for words like "new" or "login"
 kag new <competition>        # create a workspace without the TUI (see below)
-kag login [--force]          # sign in to Kaggle in your browser
+kag login [--code] [--force] # sign in to Kaggle (--code over SSH or remote desktop)
 kag doctor [--json]          # check your environment
 kag init                     # print shell integration that cds into new projects
 kag kaggle <args>            # run the Kaggle CLI bundled with kag

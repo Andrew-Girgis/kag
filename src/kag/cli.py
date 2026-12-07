@@ -9,6 +9,7 @@ from pathlib import Path
 from . import __version__, kaggle_sdk
 from .kaggle_api import KAGGLE_CLI_MISSING, bundled_kaggle_available, kaggle_command
 from .auth import KAGGLE_LOGIN_HINT, browser_sign_in_blocker, is_auth_error
+from .login import CODE_FLOW_FLAG, LOGIN_CANCELLED, run_kaggle_login
 from .auth import kaggle_auth_status as _kaggle_auth_status
 from .config import KNOWN_EDITORS, Config, config_path
 
@@ -20,7 +21,7 @@ HELP_TEXT = """Usage:
   kag [query]              Open the competition picker, optionally searching
   kag search <query>       Open the picker with a search query
   kag new <competition>    Create a workspace without the TUI (scripts and agents)
-  kag login                Sign in to Kaggle in your browser
+  kag login [--code]       Sign in to Kaggle (--code over SSH or remote desktop)
   kag doctor [--json]      Check your environment
   kag init                 Print shell integration that cds into new projects
   kag kaggle <args>        Run the Kaggle CLI bundled with kag
@@ -62,12 +63,25 @@ HELP_FLAGS = ("-h", "--help")
 
 
 LOGIN_HELP_TEXT = """Usage:
-  kag login
+  kag login [--code] [--force]
 
-Sign in to Kaggle in your browser using the Kaggle CLI bundled with kag
-(`kaggle auth login`). Credentials are cached in ~/.kaggle/ and shared with the
-kaggle command. If you are already logged in this does nothing; pass --force to
-sign in again. Alternatively set KAGGLE_API_TOKEN."""
+Sign in to Kaggle using the Kaggle CLI bundled with kag (`kaggle auth login`).
+By default this opens your browser, which has to run on the same machine as
+kag. Credentials are cached in ~/.kaggle/ and shared with the kaggle command.
+If you are already logged in this does nothing. Alternatively set
+KAGGLE_API_TOKEN.
+
+Options:
+  --code     Sign in with a code: open the link in a browser on any device,
+             sign in, then paste the code it shows. Use this over SSH or remote
+             desktop, or if the browser shows "localhost refused to connect".
+             Same as --no-launch-browser.
+  --force    Sign in again even if you are already logged in."""
+
+LOGIN_LOCALHOST_HINT = (
+    'kag: if the browser shows "localhost refused to connect", press Ctrl+C and run '
+    "`kag login --code`."
+)
 
 
 def _first_output_line(*outputs: str | None) -> str:
@@ -123,14 +137,21 @@ def login_command(args: list[str]) -> int:
     if cli_error:
         print(cli_error, file=sys.stderr)
         return 1
-    if "--force" not in args and _auth_probe()[0]:
+    login_args = [CODE_FLOW_FLAG if arg == "--code" else arg for arg in args]
+    login_args = list(dict.fromkeys(login_args))
+    if "--force" not in login_args and _auth_probe()[0]:
         print("Already logged in to Kaggle. Use `kag login --force` to sign in again.")
         return 0
-    result = subprocess.run(kaggle_command("auth", "login", *args))
+    if CODE_FLOW_FLAG not in login_args:
+        print(LOGIN_LOCALHOST_HINT, flush=True)
+    returncode = run_kaggle_login(login_args)
+    if returncode == LOGIN_CANCELLED:
+        print("Sign-in cancelled.", file=sys.stderr)
+        return LOGIN_CANCELLED
     ok, details = _auth_probe()
-    if result.returncode != 0 and not ok:
+    if returncode != 0 and not ok:
         print("Kaggle login did not complete.", file=sys.stderr)
-        return result.returncode
+        return returncode
     if ok:
         print("Logged in. kag can reach Kaggle.")
         return 0
