@@ -1,18 +1,27 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from textual.app import SuspendNotSupported
 from textual.widgets import ListView, Static
 
-from kag import auth, cli, kaggle_sdk, new_command
+from kag import auth, cli, kaggle_sdk, login, new_command
 from kag.config import Config
 from kag.kaggle_api import Competition, KaggleFetchError
 from kag.screens import competition_list, sign_in
 from kag.screens.competition_list import CompetitionListScreen
 from kag.screens.sign_in import MISSING, REJECTED, SignInScreen
 from kag.tui import KagApp
+
+real_remote_session_reason = login.remote_session_reason
 
 
 def _competition() -> Competition:
@@ -23,6 +32,13 @@ def _competition() -> Competition:
         reward="Knowledge",
         team_count="10",
     )
+
+
+@pytest.fixture(autouse=True)
+def session(monkeypatch: pytest.MonkeyPatch) -> dict:
+    state: dict = {"remote": None}
+    monkeypatch.setattr(login, "remote_session_reason", lambda: state["remote"])
+    return state
 
 
 @pytest.fixture
@@ -51,13 +67,13 @@ def kaggle_lists(monkeypatch: pytest.MonkeyPatch) -> dict:
 def browser(monkeypatch: pytest.MonkeyPatch, credentials: dict) -> dict:
     state: dict = {"calls": [], "returncode": 0, "signs_in": True}
 
-    def fake_browser_sign_in(app: object, args: list[str]) -> int | None:
+    def fake_kaggle_sign_in(app: object, args: list[str]) -> int | None:
         state["calls"].append(args)
         if state["signs_in"]:
             credentials["signed_in"] = True
         return state["returncode"]
 
-    monkeypatch.setattr(sign_in, "browser_sign_in", fake_browser_sign_in)
+    monkeypatch.setattr(sign_in, "kaggle_sign_in", fake_kaggle_sign_in)
     return state
 
 
@@ -296,3 +312,304 @@ async def test_missing_credentials_screen_has_no_source_note(
     async with app.run_test() as pilot:
         await pilot.pause(0.3)
         assert app.screen.query_one("#sign-in-source", Static).display is False
+
+
+def _option_ids(app: KagApp) -> list[str | None]:
+    return [child.id for child in app.screen.query_one("#sign-in-options", ListView).children]
+
+
+@pytest.mark.asyncio
+async def test_code_sign_in_is_always_offered_after_the_browser(
+    tmp_path: Path, credentials: dict, kaggle_lists: dict
+) -> None:
+    app = KagApp(Config(kag_path=tmp_path))
+
+    async with app.run_test() as pilot:
+        await pilot.pause(0.3)
+        assert _option_ids(app)[:2] == ["opt-browser", "opt-code"]
+        assert app.screen.query_one("#sign-in-options", ListView).index == 0
+        assert app.screen.query_one("#sign-in-remote", Static).display is False
+
+
+@pytest.mark.asyncio
+async def test_remote_session_lists_the_code_option_first_and_says_why(
+    tmp_path: Path, session: dict, credentials: dict, kaggle_lists: dict
+) -> None:
+    session["remote"] = "You're connected over SSH, so your browser can't reach kag here."
+    app = KagApp(Config(kag_path=tmp_path))
+
+    async with app.run_test() as pilot:
+        await pilot.pause(0.3)
+        assert _option_ids(app)[:2] == ["opt-code", "opt-browser"]
+        assert app.screen.query_one("#sign-in-options", ListView).index == 0
+        remote = app.screen.query_one("#sign-in-remote", Static)
+        assert remote.display is True
+        assert str(remote.render()) == (
+            "You're connected over SSH, so your browser can't reach kag here. "
+            "Sign in with a code instead."
+        )
+
+
+@pytest.mark.asyncio
+async def test_code_sign_in_runs_the_paste_code_flow_then_continues(
+    tmp_path: Path, credentials: dict, kaggle_lists: dict, browser: dict
+) -> None:
+    app = KagApp(Config(kag_path=tmp_path), initial_query="tita")
+
+    async with app.run_test() as pilot:
+        await pilot.pause(0.3)
+        await _choose(pilot, app, "opt-code")
+        assert isinstance(app.screen, CompetitionListScreen)
+        assert app.screen.initial_query == "tita"
+
+    assert browser["calls"] == [["--no-launch-browser"]]
+
+
+@pytest.mark.asyncio
+async def test_code_sign_in_after_rejected_credentials_forces_a_new_sign_in(
+    tmp_path: Path, credentials: dict, kaggle_lists: dict, browser: dict
+) -> None:
+    credentials["signed_in"] = True
+    kaggle_lists["error"] = "401 Client Error: Unauthorized"
+    app = KagApp(Config(kag_path=tmp_path))
+
+    async with app.run_test() as pilot:
+        await pilot.pause(0.5)
+        assert isinstance(app.screen, SignInScreen)
+        kaggle_lists["error"] = None
+        kaggle_sdk._api = object()
+        await _choose(pilot, app, "opt-code")
+        assert kaggle_sdk._api is None
+        await pilot.pause(0.3)
+        assert isinstance(app.screen, CompetitionListScreen)
+
+    assert browser["calls"] == [["--force", "--no-launch-browser"]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("option_id", ["opt-browser", "opt-code"])
+async def test_cancelled_sign_in_stays_on_the_screen(
+    tmp_path: Path, credentials: dict, kaggle_lists: dict, browser: dict, option_id: str
+) -> None:
+    browser["returncode"] = login.LOGIN_CANCELLED
+    browser["signs_in"] = False
+    app = KagApp(Config(kag_path=tmp_path))
+
+    async with app.run_test() as pilot:
+        await pilot.pause(0.3)
+        await _choose(pilot, app, option_id)
+        assert isinstance(app.screen, SignInScreen)
+        status = _status(app)
+        assert status.startswith("Sign-in cancelled.")
+        if option_id == "opt-browser":
+            assert "localhost refused to connect" in status
+            assert "Sign in with a code (SSH or remote)" in status
+        else:
+            assert "localhost" not in status
+
+
+@pytest.mark.asyncio
+async def test_code_sign_in_without_terminal_suspend_points_to_kag_login_code(
+    tmp_path: Path, credentials: dict, kaggle_lists: dict, browser: dict
+) -> None:
+    browser["returncode"] = None
+    browser["signs_in"] = False
+    app = KagApp(Config(kag_path=tmp_path))
+
+    async with app.run_test() as pilot:
+        await pilot.pause(0.3)
+        await _choose(pilot, app, "opt-code")
+        assert "`kag login --code`" in _status(app)
+
+
+def _interrupting_run(calls: list[list[str]]) -> object:
+    def fake_run(cmd: list[str], *args: object, **kwargs: object) -> object:
+        calls.append(cmd)
+        os.kill(os.getpid(), signal.SIGINT)
+        return SimpleNamespace(returncode=0)
+
+    return fake_run
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("option_id", ["opt-browser", "opt-code"])
+async def test_ctrl_c_during_suspended_sign_in_returns_to_the_sign_in_screen(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    credentials: dict,
+    kaggle_lists: dict,
+    option_id: str,
+) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(login.subprocess, "run", _interrupting_run(calls))
+    app = KagApp(Config(kag_path=tmp_path))
+
+    @contextmanager
+    def fake_suspend() -> Iterator[None]:
+        yield
+
+    monkeypatch.setattr(app, "suspend", fake_suspend)
+    app_handler_calls: list[int] = []
+
+    def app_handler(signum: int, frame: object) -> None:
+        app_handler_calls.append(signum)
+
+    previous = signal.signal(signal.SIGINT, app_handler)
+    try:
+        async with app.run_test() as pilot:
+            await pilot.pause(0.3)
+            await _choose(pilot, app, option_id)
+            assert isinstance(app.screen, SignInScreen)
+            assert _status(app).startswith("Sign-in cancelled.")
+            assert app.is_running
+            assert app_handler_calls == []
+            assert signal.getsignal(signal.SIGINT) is app_handler
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+    expected_flag = "--no-launch-browser" if option_id == "opt-code" else "login"
+    assert len(calls) == 1
+    assert calls[0][-1] == expected_flag
+
+
+def test_run_kaggle_login_reports_ctrl_c_and_restores_the_handler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(login.subprocess, "run", _interrupting_run(calls))
+    app_handler_calls: list[int] = []
+
+    def app_handler(signum: int, frame: object) -> None:
+        app_handler_calls.append(signum)
+
+    previous = signal.signal(signal.SIGINT, app_handler)
+    try:
+        assert login.run_kaggle_login(["--no-launch-browser"]) == login.LOGIN_CANCELLED
+        assert app_handler_calls == []
+        assert signal.getsignal(signal.SIGINT) is app_handler
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+    assert calls[0][-3:] == ["auth", "login", "--no-launch-browser"]
+
+
+def test_run_kaggle_login_returns_the_exit_code_without_ctrl_c(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        login.subprocess, "run", lambda cmd, *args, **kwargs: SimpleNamespace(returncode=1)
+    )
+    handler = signal.getsignal(signal.SIGINT)
+
+    assert login.run_kaggle_login([]) == 1
+    assert signal.getsignal(signal.SIGINT) is handler
+
+
+def test_run_kaggle_login_treats_child_sigint_exit_as_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        login.subprocess,
+        "run",
+        lambda cmd, *args, **kwargs: SimpleNamespace(returncode=-signal.SIGINT),
+    )
+
+    assert login.run_kaggle_login([]) == login.LOGIN_CANCELLED
+
+
+def test_run_kaggle_login_off_the_main_thread_leaves_signals_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        login.subprocess, "run", lambda cmd, *args, **kwargs: SimpleNamespace(returncode=0)
+    )
+    results: list[int] = []
+    worker = threading.Thread(target=lambda: results.append(login.run_kaggle_login([])))
+    worker.start()
+    worker.join()
+
+    assert results == [0]
+
+
+class _SuspendingApp:
+    def __init__(self, supported: bool = True):
+        self.supported = supported
+        self.suspended = False
+
+    @contextmanager
+    def suspend(self) -> Iterator[None]:
+        if not self.supported:
+            raise SuspendNotSupported()
+        self.suspended = True
+        yield
+        self.suspended = False
+
+
+@pytest.mark.parametrize(
+    ("args", "expected", "unexpected"),
+    [
+        ([], ['"localhost refused to connect"', "Ctrl+C", "Sign in with a code"], "paste"),
+        (["--no-launch-browser"], ["paste the code", "Ctrl+C"], "localhost"),
+    ],
+)
+def test_kaggle_sign_in_explains_the_flow_in_the_suspended_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    args: list[str],
+    expected: list[str],
+    unexpected: str,
+) -> None:
+    app = _SuspendingApp()
+    seen: list[tuple[list[str], bool]] = []
+
+    def fake_login(login_args: list[str]) -> int:
+        seen.append((list(login_args), app.suspended))
+        return 0
+
+    monkeypatch.setattr(login, "run_kaggle_login", fake_login)
+
+    assert sign_in.kaggle_sign_in(app, args) == 0
+
+    out = capsys.readouterr().out
+    assert seen == [(args, True)]
+    for text in expected:
+        assert text in out
+    assert unexpected not in out
+
+
+def test_kaggle_sign_in_without_suspend_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_if_called(args: list[str]) -> int:
+        raise AssertionError("sign-in should not run")
+
+    monkeypatch.setattr(login, "run_kaggle_login", fail_if_called)
+
+    assert sign_in.kaggle_sign_in(_SuspendingApp(supported=False), []) is None
+
+
+@pytest.mark.parametrize(
+    ("platform", "env", "remote"),
+    [
+        ("linux", {"DISPLAY": ":0", "SSH_CONNECTION": "10.0.0.2 5000 10.0.0.1 22"}, "SSH"),
+        ("darwin", {"SSH_TTY": "/dev/pts/3"}, "SSH"),
+        ("linux", {}, "no display"),
+        ("linux", {"DISPLAY": ":0"}, None),
+        ("linux", {"WAYLAND_DISPLAY": "wayland-1"}, None),
+        ("linux", {"DISPLAY": "", "WAYLAND_DISPLAY": ""}, "no display"),
+        ("darwin", {}, None),
+    ],
+)
+def test_remote_session_reason(
+    monkeypatch: pytest.MonkeyPatch, platform: str, env: dict[str, str], remote: str | None
+) -> None:
+    for name in ("SSH_CONNECTION", "SSH_TTY", "DISPLAY", "WAYLAND_DISPLAY"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(login.sys, "platform", platform)
+
+    reason = real_remote_session_reason()
+
+    if remote is None:
+        assert reason is None
+    else:
+        assert reason is not None and remote in reason
