@@ -7,8 +7,8 @@ on:
       - main
 
 jobs:
-  checks:
-    name: Python checks
+  lint:
+    name: Lint and format
     runs-on: ubuntu-latest
 
     steps:
@@ -20,17 +20,79 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install Python
-        run: uv python install 3.11
-
       - name: Install dependencies
         run: uv sync --locked
 
       - name: Lint
         run: uv run ruff check src/ tests/
 
+      - name: Check formatting
+        run: uv run ruff format --check src/ tests/
+
+  test:
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.11", "3.12", "3.13"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python
+        run: uv python install ${{ matrix.python }}
+
+      - name: Install dependencies
+        run: uv sync --locked
+
       - name: Test
         run: uv run pytest
+
+  build:
+    name: Build package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Build wheel and sdist
+        run: uv build
+
+      - name: Check package metadata
+        run: uvx twine check --strict dist/*
+
+      - name: Smoke test the built wheel
+        run: |
+          uv run --isolated --no-project --with dist/*.whl kag --version
+          uv run --isolated --no-project --with dist/*.whl kag --help
+
+  checks:
+    name: Python checks
+    if: always()
+    needs: [lint, test, build]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Require lint, tests, and build to pass
+        run: |
+          echo '${{ toJSON(needs) }}'
+          test "${{ needs.lint.result }}" = success
+          test "${{ needs.test.result }}" = success
+          test "${{ needs.build.result }}" = success
 
   latest-deps:
     name: Tests with newest dependencies
