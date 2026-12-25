@@ -8,9 +8,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from textual.app import SuspendNotSupported
+from textual.pilot import Pilot
 from textual.widgets import ListView, Static
 
 from kag import auth, cli, kaggle_sdk, login, new_command
@@ -20,6 +22,7 @@ from kag.screens import competition_list, sign_in
 from kag.screens.competition_list import CompetitionListScreen
 from kag.screens.sign_in import MISSING, REJECTED, SignInScreen
 from kag.tui import KagApp
+from tests.waiting import settle
 
 real_remote_session_reason = login.remote_session_reason
 
@@ -77,12 +80,12 @@ def browser(monkeypatch: pytest.MonkeyPatch, credentials: dict) -> dict:
     return state
 
 
-async def _choose(pilot: object, app: KagApp, option_id: str) -> None:
+async def _choose(pilot: Pilot[Any], app: KagApp, option_id: str) -> None:
     options = app.screen.query_one("#sign-in-options", ListView)
     options.focus()
     options.index = [child.id for child in options.children].index(option_id)
     await pilot.press("enter")
-    await pilot.pause(0.3)
+    await settle(pilot)
 
 
 def _status(app: KagApp) -> str:
@@ -103,7 +106,7 @@ async def test_without_credentials_kag_asks_to_sign_in_before_the_picker(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         assert isinstance(app.screen, SignInScreen)
         assert app.screen.reason == MISSING
         assert not any(isinstance(s, CompetitionListScreen) for s in app.screen_stack)
@@ -119,7 +122,7 @@ async def test_browser_sign_in_continues_to_the_picker_with_the_search(
     app = KagApp(Config(kag_path=tmp_path), initial_query="tita")
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         await _choose(pilot, app, "opt-browser")
         assert isinstance(app.screen, CompetitionListScreen)
         assert app.screen.initial_query == "tita"
@@ -137,7 +140,7 @@ async def test_unfinished_browser_sign_in_stays_on_the_screen(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         await _choose(pilot, app, "opt-browser")
         assert isinstance(app.screen, SignInScreen)
         assert "Sign-in didn't finish" in _status(app)
@@ -152,7 +155,7 @@ async def test_without_terminal_suspend_it_points_to_kag_login(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         await _choose(pilot, app, "opt-browser")
         assert isinstance(app.screen, SignInScreen)
         assert "kag login" in _status(app)
@@ -165,7 +168,7 @@ async def test_token_instructions_then_check_again(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         await _choose(pilot, app, "opt-token")
         token = app.screen.query_one("#sign-in-token", Static)
         assert token.display is True
@@ -188,12 +191,12 @@ async def test_quitting_the_sign_in_screen_exits_kag(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         if how == "option":
             await _choose(pilot, app, "opt-quit")
         else:
             await pilot.press("escape")
-            await pilot.pause(0.3)
+            await settle(pilot)
 
     assert app.result is None
     assert app.return_code == 0
@@ -209,7 +212,7 @@ async def test_rejected_credentials_ask_to_sign_in_again_then_reload(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.5)
+        await settle(pilot)
         assert isinstance(app.screen, SignInScreen)
         assert app.screen.reason == REJECTED
         assert "Sign in to Kaggle again" in str(
@@ -220,7 +223,7 @@ async def test_rejected_credentials_ask_to_sign_in_again_then_reload(
         kaggle_sdk._api = object()
         await _choose(pilot, app, "opt-browser")
         assert kaggle_sdk._api is None
-        await pilot.pause(0.3)
+        await settle(pilot)
         picker = app.screen
         assert isinstance(picker, CompetitionListScreen)
         assert picker._remote_error is None
@@ -239,7 +242,7 @@ async def test_network_errors_keep_the_picker_and_name_the_connection(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.5)
+        await settle(pilot)
         assert isinstance(app.screen, CompetitionListScreen)
         message = app.screen._remote_error_text().plain
         assert "Kaggle said: Kaggle competitions request timed out" in message
@@ -282,7 +285,7 @@ async def test_rejected_screen_names_a_credential_that_outranks_browser_sign_in(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.5)
+        await settle(pilot)
         assert isinstance(app.screen, SignInScreen)
         source = app.screen.query_one("#sign-in-source", Static)
         assert source.display is True
@@ -296,7 +299,7 @@ async def test_rejected_screen_names_a_credential_that_outranks_browser_sign_in(
         blocker["value"] = None
         kaggle_lists["error"] = None
         await _choose(pilot, app, "opt-check")
-        await pilot.pause(0.3)
+        await settle(pilot)
         assert isinstance(app.screen, CompetitionListScreen)
 
     assert browser["calls"] == [["--force"]]
@@ -310,7 +313,7 @@ async def test_missing_credentials_screen_has_no_source_note(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         assert app.screen.query_one("#sign-in-source", Static).display is False
 
 
@@ -325,7 +328,7 @@ async def test_code_sign_in_is_always_offered_after_the_browser(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         assert _option_ids(app)[:2] == ["opt-browser", "opt-code"]
         assert app.screen.query_one("#sign-in-options", ListView).index == 0
         assert app.screen.query_one("#sign-in-remote", Static).display is False
@@ -339,7 +342,7 @@ async def test_remote_session_lists_the_code_option_first_and_says_why(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         assert _option_ids(app)[:2] == ["opt-code", "opt-browser"]
         assert app.screen.query_one("#sign-in-options", ListView).index == 0
         remote = app.screen.query_one("#sign-in-remote", Static)
@@ -357,7 +360,7 @@ async def test_code_sign_in_runs_the_paste_code_flow_then_continues(
     app = KagApp(Config(kag_path=tmp_path), initial_query="tita")
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         await _choose(pilot, app, "opt-code")
         assert isinstance(app.screen, CompetitionListScreen)
         assert app.screen.initial_query == "tita"
@@ -374,13 +377,13 @@ async def test_code_sign_in_after_rejected_credentials_forces_a_new_sign_in(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.5)
+        await settle(pilot)
         assert isinstance(app.screen, SignInScreen)
         kaggle_lists["error"] = None
         kaggle_sdk._api = object()
         await _choose(pilot, app, "opt-code")
         assert kaggle_sdk._api is None
-        await pilot.pause(0.3)
+        await settle(pilot)
         assert isinstance(app.screen, CompetitionListScreen)
 
     assert browser["calls"] == [["--force", "--no-launch-browser"]]
@@ -396,7 +399,7 @@ async def test_cancelled_sign_in_stays_on_the_screen(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         await _choose(pilot, app, option_id)
         assert isinstance(app.screen, SignInScreen)
         status = _status(app)
@@ -417,7 +420,7 @@ async def test_code_sign_in_without_terminal_suspend_points_to_kag_login_code(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         await _choose(pilot, app, "opt-code")
         assert "`kag login --code`" in _status(app)
 
@@ -457,7 +460,7 @@ async def test_ctrl_c_during_suspended_sign_in_returns_to_the_sign_in_screen(
     previous = signal.signal(signal.SIGINT, app_handler)
     try:
         async with app.run_test() as pilot:
-            await pilot.pause(0.3)
+            await settle(pilot)
             await _choose(pilot, app, option_id)
             assert isinstance(app.screen, SignInScreen)
             assert _status(app).startswith("Sign-in cancelled.")

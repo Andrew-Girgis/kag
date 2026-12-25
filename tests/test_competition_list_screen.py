@@ -9,6 +9,7 @@ from kag.config import Config
 from kag.kaggle_api import Competition
 from kag.screens import competition_list
 from kag.tui import KagApp
+from tests.waiting import settle
 
 
 def _label_texts(app: KagApp) -> list[str]:
@@ -31,7 +32,7 @@ async def test_remote_failure_keeps_local_projects_and_shows_guidance(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.5)
+        await settle(pilot)
 
         text = "\n".join(_label_texts(app)).lower()
 
@@ -71,13 +72,13 @@ async def test_only_one_row_highlighted_after_loading_more(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test(size=(100, 40)) as pilot:
-        await pilot.pause(0.5)
+        await settle(pilot)
         for _ in range(26):
             await pilot.press("down")
-        await pilot.pause(1.5)
+        await settle(pilot)
         for _ in range(3):
             await pilot.press("down")
-        await pilot.pause(0.2)
+        await settle(pilot)
 
         results = app.screen.query_one("#results", ListView)
         assert len(_highlighted(app)) == 1
@@ -100,13 +101,13 @@ async def test_only_one_row_highlighted_after_search_rerender(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test(size=(100, 40)) as pilot:
-        await pilot.pause(0.5)
+        await settle(pilot)
         for _ in range(5):
             await pilot.press("down")
         app.screen.query_one("#search", Input).focus()
         await pilot.press("c", "o", "m", "p")
-        await pilot.pause(0.3)
+        await settle(pilot)
         await pilot.press("down", "down", "down")
-        await pilot.pause(0.2)
+        await settle(pilot)
 
         assert len(_highlighted(app)) == 1

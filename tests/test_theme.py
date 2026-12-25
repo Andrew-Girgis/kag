@@ -13,6 +13,7 @@ from kag.screens import competition_list
 from kag.screens.competition_list import RowLabel
 from kag.theme import resolve_theme, theme_names
 from kag.tui import KagApp, ThemeProvider
+from tests.waiting import settle
 
 
 @pytest.fixture
@@ -150,7 +151,7 @@ async def test_theme_command_is_offered_in_terminal_mode(tmp_path: Path, stub_li
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.2)
+        await settle(pilot)
         titles = [command.title for command in app.get_system_commands(app.screen)]
 
     assert app.native_ansi_color is True
@@ -189,19 +190,19 @@ async def test_terminal_mode_has_no_fills_and_a_readable_selection(
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         helpbar = app.screen.query_one("#helpbar")
         assert helpbar.styles.text_style.dim
         assert helpbar.styles.border_top[0] in ("", "none")
         app.screen.query_one("#search", Input).focus()
         await pilot.press("down")
-        await pilot.pause(0.1)
+        await settle(pilot)
         results = app.screen.query_one("#results", ListView)
         label = results.highlighted_child.query_one(RowLabel)
         assert label.render().spans == []
         assert label.render().plain == label.colored.plain
         app.screen.query_one("#search", Input).focus()
-        await pilot.pause(0.1)
+        await settle(pilot)
         assert label.render().spans == []
 
 
@@ -210,10 +211,10 @@ async def test_other_themes_keep_row_colours(tmp_path: Path, stub_lists: None) -
     app = KagApp(Config(kag_path=tmp_path, theme="kag"))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         app.screen.query_one("#search", Input).focus()
         await pilot.press("down")
-        await pilot.pause(0.1)
+        await settle(pilot)
         results = app.screen.query_one("#results", ListView)
         label = results.highlighted_child.query_one(RowLabel)
         assert label.render() is label.colored
