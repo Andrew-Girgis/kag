@@ -265,6 +265,25 @@ def test_download_competition_reports_progress_without_timing_out(
     assert "-q" in fake_cli.processes[0].cmd
 
 
+def test_download_progress_does_not_walk_already_extracted_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    images = tmp_path / "images"
+    images.mkdir()
+    (images / "0.jpg").write_bytes(b"x" * 500)
+    monkeypatch.setattr(
+        kaggle_api.subprocess,
+        "Popen",
+        FakeDownloadCli(files={"competition.zip": b"x" * 2048}, waits_before_exit=1),
+    )
+    sizes: list[int] = []
+
+    kaggle_api.download_competition("redownload", str(tmp_path), progress=sizes.append)
+
+    assert sizes == [2048]
+
+
 def test_download_competition_stops_process_when_cancelled(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

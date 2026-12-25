@@ -1,6 +1,7 @@
 import csv
 import importlib.util
 import io
+import os
 import re
 import subprocess
 import sys
@@ -298,14 +299,18 @@ def get_competition_files(slug: str) -> list[str]:
     return []
 
 
-def _directory_size(path: Path) -> int:
+def _top_level_size(path: Path) -> int:
     total = 0
-    for entry in path.rglob("*"):
-        try:
-            if entry.is_file():
-                total += entry.stat().st_size
-        except OSError:
-            continue
+    try:
+        with os.scandir(path) as entries:
+            for entry in entries:
+                try:
+                    if entry.is_file():
+                        total += entry.stat().st_size
+                except OSError:
+                    continue
+    except OSError:
+        return total
     return total
 
 
@@ -345,7 +350,7 @@ def download_competition(
                         _stop_process(process)
                         return DownloadResult(False, DOWNLOAD_CANCELLED, cancelled=True)
                     if progress is not None:
-                        progress(_directory_size(target))
+                        progress(_top_level_size(target))
         except BaseException:
             if process.poll() is None:
                 _stop_process(process)
