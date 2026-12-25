@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
+from textual.pilot import Pilot
 from textual.widgets import Input, ListView
 
 from kag import config as config_module
@@ -24,6 +26,7 @@ from kag.screens.creating_project import CreatingProjectScreen
 from kag.screens.editor_select import EditorSelectScreen
 from kag.screens.existing_project import ExistingProjectScreen
 from kag.tui import KagApp
+from tests.waiting import settle, wait_until
 
 
 def _joined() -> Competition:
@@ -77,14 +80,14 @@ async def test_escape_from_download_prompt_returns_to_picker_with_search(
     app = KagApp(Config(kag_path=tmp_path, auto_venv=False), initial_query="tita")
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         app.screen.query_one("#search", Input).focus()
         await pilot.press("down", "enter")
-        await pilot.pause(0.3)
+        await settle(pilot)
         assert isinstance(app.screen, ConfirmDownloadScreen)
 
         await pilot.press("escape")
-        await pilot.pause(0.2)
+        await settle(pilot)
 
         assert isinstance(app.screen, CompetitionListScreen)
         assert app.screen.query_one("#search", Input).value == "tita"
@@ -99,14 +102,14 @@ async def test_escape_from_access_required_returns_to_picker(
     app = KagApp(Config(kag_path=tmp_path), initial_query="tide")
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         app.screen.query_one("#search", Input).focus()
         await pilot.press("down", "enter")
-        await pilot.pause(0.3)
+        await settle(pilot)
         assert isinstance(app.screen, AccessRequiredScreen)
 
         await pilot.press("escape")
-        await pilot.pause(0.2)
+        await settle(pilot)
 
         assert isinstance(app.screen, CompetitionListScreen)
         assert app.screen.query_one("#search", Input).value == "tide"
@@ -121,18 +124,18 @@ async def test_escape_from_editor_select_returns_to_picker(
     app = KagApp(Config(kag_path=tmp_path, auto_venv=False), initial_query="tita")
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         app.screen.query_one("#search", Input).focus()
         await pilot.press("down", "enter")
-        await pilot.pause(0.3)
+        await settle(pilot)
         assert isinstance(app.screen, ConfirmDownloadScreen)
 
         await pilot.press("down", "enter")
-        await pilot.pause(0.2)
+        await settle(pilot)
         assert isinstance(app.screen, EditorSelectScreen)
 
         await pilot.press("escape")
-        await pilot.pause(0.2)
+        await settle(pilot)
 
         assert isinstance(app.screen, CompetitionListScreen)
         assert _highlighted_slug(app) == "titanic"
@@ -143,9 +146,9 @@ async def test_escape_on_picker_still_quits(tmp_path: Path, stub_kaggle: None) -
     app = KagApp(Config(kag_path=tmp_path))
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         await pilot.press("escape")
-        await pilot.pause(0.1)
+        await settle(pilot)
 
         assert app.return_code is not None or not app.is_running
 
@@ -163,17 +166,17 @@ async def test_existing_project_open_exits_into_folder(tmp_path: Path, stub_kagg
     app = KagApp(Config(kag_path=tmp_path, auto_venv=False), initial_query="tita")
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         app.screen.query_one("#search", Input).focus()
         await pilot.press("down")
-        await pilot.pause(0.1)
+        await settle(pilot)
         _focus_remote_item(app, "titanic")
         await pilot.press("enter")
-        await pilot.pause(0.2)
+        await settle(pilot)
         assert isinstance(app.screen, ExistingProjectScreen)
 
         await pilot.press("enter")
-        await pilot.pause(0.2)
+        await settle(pilot)
 
     assert app.result == str(project_dir)
     assert (project_dir / "titanic.ipynb").read_text() == "MY NOTEBOOK"
@@ -188,17 +191,17 @@ async def test_existing_project_fill_continues_to_download_prompt(
     app = KagApp(Config(kag_path=tmp_path, auto_venv=False), initial_query="tita")
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         app.screen.query_one("#search", Input).focus()
         await pilot.press("down")
-        await pilot.pause(0.1)
+        await settle(pilot)
         _focus_remote_item(app, "titanic")
         await pilot.press("enter")
-        await pilot.pause(0.2)
+        await settle(pilot)
         assert isinstance(app.screen, ExistingProjectScreen)
 
         await pilot.press("down", "enter")
-        await pilot.pause(0.3)
+        await settle(pilot)
 
         assert isinstance(app.screen, ConfirmDownloadScreen)
 
@@ -212,17 +215,17 @@ async def test_escape_from_existing_project_returns_to_picker(
     app = KagApp(Config(kag_path=tmp_path, auto_venv=False), initial_query="tita")
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         app.screen.query_one("#search", Input).focus()
         await pilot.press("down")
-        await pilot.pause(0.1)
+        await settle(pilot)
         _focus_remote_item(app, "titanic")
         await pilot.press("enter")
-        await pilot.pause(0.2)
+        await settle(pilot)
         assert isinstance(app.screen, ExistingProjectScreen)
 
         await pilot.press("escape")
-        await pilot.pause(0.2)
+        await settle(pilot)
 
         assert isinstance(app.screen, CompetitionListScreen)
         assert app.screen.query_one("#search", Input).value == "tita"
@@ -278,14 +281,14 @@ async def test_access_retry_runs_off_the_ui_thread(
     app = KagApp(Config(kag_path=tmp_path), initial_query="tide")
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         app.screen.query_one("#search", Input).focus()
         await pilot.press("down", "enter")
-        await pilot.pause(0.2)
+        await settle(pilot)
         assert isinstance(app.screen, AccessRequiredScreen)
 
         await pilot.press("down", "enter")
-        await pilot.pause(0.3)
+        await settle(pilot)
 
         assert check_threads
         assert check_threads[0] is not threading.main_thread()
@@ -313,14 +316,14 @@ async def test_download_confirm_checks_access_in_background_when_listing_failed(
     app = KagApp(Config(kag_path=tmp_path, auto_venv=False), initial_query="tita")
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         app.screen.query_one("#search", Input).focus()
         await pilot.press("down", "enter")
-        await pilot.pause(0.3)
+        await settle(pilot)
         assert isinstance(app.screen, ConfirmDownloadScreen)
 
         await pilot.press("enter")
-        await pilot.pause(0.3)
+        await settle(pilot)
 
         assert check_threads
         assert check_threads[0] is not threading.main_thread()
@@ -341,26 +344,26 @@ async def test_download_confirm_reuses_successful_file_listing(
     app = KagApp(Config(kag_path=tmp_path, auto_venv=False), initial_query="tita")
 
     async with app.run_test() as pilot:
-        await pilot.pause(0.3)
+        await settle(pilot)
         app.screen.query_one("#search", Input).focus()
         await pilot.press("down", "enter")
-        await pilot.pause(0.3)
+        await settle(pilot)
         assert isinstance(app.screen, ConfirmDownloadScreen)
 
         await pilot.press("enter")
-        await pilot.pause(0.2)
+        await settle(pilot)
 
         assert isinstance(app.screen, EditorSelectScreen)
 
 
-async def _reach_editor_select(app: KagApp, pilot: object) -> None:
-    await pilot.pause(0.3)  # type: ignore[attr-defined]
+async def _reach_editor_select(app: KagApp, pilot: Pilot[Any]) -> None:
+    await settle(pilot)
     app.screen.query_one("#search", Input).focus()
-    await pilot.press("down", "enter")  # type: ignore[attr-defined]
-    await pilot.pause(0.3)  # type: ignore[attr-defined]
+    await pilot.press("down", "enter")
+    await settle(pilot)
     assert isinstance(app.screen, ConfirmDownloadScreen)
-    await pilot.press("enter")  # type: ignore[attr-defined]
-    await pilot.pause(0.2)  # type: ignore[attr-defined]
+    await pilot.press("enter")
+    await settle(pilot)
     assert isinstance(app.screen, EditorSelectScreen)
 
 
@@ -400,7 +403,7 @@ async def test_project_creation_runs_in_background_and_exits_into_project(
         await _reach_editor_select(app, pilot)
         _select_terminal_only(app)
         await pilot.press("enter")
-        await pilot.pause(0.5)
+        await settle(pilot)
 
     assert worker_threads and worker_threads[0] is not threading.main_thread()
     assert "Downloading data... 1.0 MB" in seen_status
@@ -428,12 +431,11 @@ async def test_escape_cancels_project_creation_and_returns_to_picker(
         await _reach_editor_select(app, pilot)
         _select_terminal_only(app)
         await pilot.press("enter")
-        await pilot.pause(0.2)
-        assert started.is_set()
+        await wait_until(pilot, started.is_set)
         assert isinstance(app.screen, CreatingProjectScreen)
 
         await pilot.press("escape")
-        await pilot.pause(0.4)
+        await settle(pilot)
 
         assert isinstance(app.screen, CompetitionListScreen)
         assert app.result is None
@@ -455,7 +457,7 @@ async def test_project_creation_error_returns_to_download_prompt(
         await _reach_editor_select(app, pilot)
         _select_terminal_only(app)
         await pilot.press("enter")
-        await pilot.pause(0.4)
+        await settle(pilot)
 
         assert isinstance(app.screen, ConfirmDownloadScreen)
         assert app.result is None
@@ -484,10 +486,9 @@ async def test_quitting_during_project_creation_signals_cancel(
         await _reach_editor_select(app, pilot)
         _select_terminal_only(app)
         await pilot.press("enter")
-        await pilot.pause(0.2)
-        assert started.is_set()
+        await wait_until(pilot, started.is_set)
         await pilot.press("q")
-        await pilot.pause(0.3)
+        await settle(pilot)
 
     assert saw_cancel.wait(timeout=2)
 
@@ -529,12 +530,12 @@ async def test_install_prompt_asks_before_installing_packages(
         await _reach_editor_select(app, pilot)
         _select_terminal_only(app)
         await pilot.press("enter")
-        await pilot.pause(0.2)
+        await settle(pilot)
         assert isinstance(app.screen, InstallPackagesScreen)
         prompt = str(app.screen.query_one("#install-packages").render())
         assert "pandas" in prompt and "scikit-learn" in prompt
         await pilot.press(*keys)
-        await pilot.pause(0.5)
+        await settle(pilot)
 
     assert calls[0]["install_environment"] is install
     assert app.result == str(tmp_path / "titanic")
@@ -560,9 +561,9 @@ async def test_escape_from_install_prompt_returns_to_picker(
         await _reach_editor_select(app, pilot)
         _select_terminal_only(app)
         await pilot.press("enter")
-        await pilot.pause(0.2)
+        await settle(pilot)
         await pilot.press("escape")
-        await pilot.pause(0.2)
+        await settle(pilot)
         assert isinstance(app.screen, CompetitionListScreen)
 
     assert calls == []
@@ -584,7 +585,7 @@ async def test_install_prompt_is_skipped_when_config_decides(
         await _reach_editor_select(app, pilot)
         _select_terminal_only(app)
         await pilot.press("enter")
-        await pilot.pause(0.5)
+        await settle(pilot)
 
     assert calls[0]["install_environment"] is None
 
