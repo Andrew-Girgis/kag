@@ -110,3 +110,67 @@ async def test_only_one_row_highlighted_after_search_rerender(
         await pilot.pause(0.2)
 
         assert len(_highlighted(app)) == 1
+
+
+def _many_competitions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(competition_list, "list_entered_competitions", lambda: [])
+    monkeypatch.setattr(
+        competition_list,
+        "list_competitions_page",
+        lambda **kwargs: (
+            [Competition(f"comp-{i}", f"Comp {i}", "", "", "1") for i in range(10)],
+            False,
+        ),
+    )
+
+
+def _record_renders(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    rendered: list[str] = []
+    render = competition_list.CompetitionListScreen._render_results
+
+    def record(self: competition_list.CompetitionListScreen, query: str) -> None:
+        rendered.append(query)
+        render(self, query)
+
+    monkeypatch.setattr(competition_list.CompetitionListScreen, "_render_results", record)
+    return rendered
+
+
+@pytest.mark.asyncio
+async def test_typing_a_search_renders_the_list_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _many_competitions(monkeypatch)
+    monkeypatch.setattr(competition_list, "SEARCH_DEBOUNCE_SECONDS", 0.5)
+    rendered = _record_renders(monkeypatch)
+    app = KagApp(Config(kag_path=tmp_path))
+
+    async with app.run_test(size=(100, 40)) as pilot:
+        await pilot.pause(0.3)
+        rendered.clear()
+        await pilot.press(*"comp-7")
+        assert rendered == []
+        await pilot.pause(0.8)
+
+    assert rendered == ["comp-7"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["down", "up", "enter"])
+async def test_leaving_the_search_box_applies_the_typed_search_immediately(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    _many_competitions(monkeypatch)
+    monkeypatch.setattr(competition_list, "SEARCH_DEBOUNCE_SECONDS", 60)
+    app = KagApp(Config(kag_path=tmp_path))
+
+    async with app.run_test(size=(100, 40)) as pilot:
+        await pilot.pause(0.3)
+        await pilot.press(*"comp-7", key)
+        await pilot.pause(0.2)
+
+        screen = app.screen
+        assert isinstance(screen, competition_list.CompetitionListScreen)
+        highlighted = screen.query_one("#results", ListView).highlighted_child
+        assert highlighted is not None and highlighted.id is not None
+        assert screen._item_lookup[highlighted.id].display_title == "Comp 7"
