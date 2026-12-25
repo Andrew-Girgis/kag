@@ -1,9 +1,11 @@
 from textual import events, work
 from textual.app import ComposeResult
+from textual.await_remove import AwaitRemove
 from textual.screen import Screen
 from textual.widgets import Input, Static, ListView, ListItem, Label
 from textual.binding import Binding
 from textual.message import Message
+from textual.timer import Timer
 from rich.text import Text
 import time
 from ..auth import is_auth_error
@@ -17,6 +19,9 @@ from ..kaggle_api import (
 )
 
 from datetime import datetime
+
+
+SEARCH_DEBOUNCE_SECONDS = 0.12
 
 
 class RowLabel(Label):
@@ -89,6 +94,9 @@ class CompetitionListScreen(Screen):
         self.local_projects: list[LocalProject] = []
         self._loading = False
         self._query = ""
+        self._pending_query: str | None = None
+        self._search_timer: Timer | None = None
+        self._rows_removed: AwaitRemove | None = None
         self._item_lookup: dict[str, Competition | LocalProject] = {}
         self._render_version = 0
         self._selected_key: str | None = None
@@ -402,7 +410,7 @@ class CompetitionListScreen(Screen):
             results = self.query_one("#results", SafeListView)
         except Exception:
             return
-        results.remove_children()
+        self._rows_removed = results.remove_children()
         results.index = None
 
         shown = 0
@@ -578,10 +586,32 @@ class CompetitionListScreen(Screen):
         return f"{int(days / 7)}w ago"
 
     def on_input_changed(self, event: Input.Changed) -> None:
-        if event.input.id == "search":
-            self._render_results(event.value)
+        if event.input.id != "search":
+            return
+        self._cancel_search_timer()
+        if event.value == self._query:
+            self._pending_query = None
+            return
+        self._pending_query = event.value
+        self._search_timer = self.set_timer(SEARCH_DEBOUNCE_SECONDS, self._apply_pending_query)
 
-    def on_key(self, event: events.Key) -> None:
+    def _cancel_search_timer(self) -> None:
+        if self._search_timer is not None:
+            self._search_timer.stop()
+            self._search_timer = None
+
+    def _apply_pending_query(self) -> None:
+        self._cancel_search_timer()
+        if self._pending_query is None:
+            return
+        query, self._pending_query = self._pending_query, None
+        self._render_results(query)
+
+    async def on_key(self, event: events.Key) -> None:
+        if event.key in ("down", "up", "enter") and self._pending_query is not None:
+            self._apply_pending_query()
+            if self._rows_removed is not None:
+                await self._rows_removed
         if event.key == "down" and self._focus_list_for_navigation("down"):
             event.stop()
             return
