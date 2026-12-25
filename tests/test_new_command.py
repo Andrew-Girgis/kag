@@ -9,13 +9,19 @@ import pytest
 
 from kag import cli, new_command
 from kag.config import Config
+from kag.kaggle_api import CompetitionFile, FileListResult
 from kag.kaggle_sdk import CompetitionDetails
 from kag.project import ProjectCreationCancelled, ProjectCreationError
 
 
 @pytest.fixture
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
-    state: dict = {"calls": [], "access": (True, "Access confirmed"), "access_calls": 0}
+    state: dict = {
+        "calls": [],
+        "access": (True, "Access confirmed"),
+        "access_calls": 0,
+        "listing_calls": 0,
+    }
     config = Config(kag_path=tmp_path)
     monkeypatch.setattr(new_command.Config, "load", classmethod(lambda cls: config))
     monkeypatch.setattr(
@@ -41,7 +47,15 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
             (project_dir / "data" / "SCHEMA.md").write_text("schema")
         return str(project_dir)
 
+    def listing(slug: str) -> FileListResult:
+        state["listing_calls"] += 1
+        access_ok, details = state["access"]
+        if not access_ok:
+            return FileListResult(False, details=details)
+        return FileListResult(True, (CompetitionFile("train.csv", 10),))
+
     monkeypatch.setattr(new_command, "check_competition_access", access)
+    monkeypatch.setattr(new_command, "list_competition_files", listing)
     monkeypatch.setattr(cli, "check_kaggle_cli", lambda: None)
     monkeypatch.setattr(new_command, "create_project", fake_create_project)
     state["config"] = config
@@ -69,6 +83,17 @@ def test_creates_workspace_and_reports_json(env: dict, capsys: pytest.CaptureFix
     assert result["next_steps"] == [f"cd {env['root'] / 'titanic'}", "Read AGENTS.md"]
     assert env["calls"][0]["download_files"] is True
     assert env["calls"][0]["competition"].title == "Titanic - ML from Disaster"
+
+
+def test_one_file_listing_checks_access_and_is_reused(
+    env: dict, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _ = _run(capsys, "titanic")
+
+    assert code == 0
+    assert env["listing_calls"] == 1
+    assert env["access_calls"] == 0
+    assert [file.name for file in env["calls"][0]["file_listing"].files] == ["train.csv"]
 
 
 def test_existing_project_stops_without_force(

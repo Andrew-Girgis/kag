@@ -25,11 +25,13 @@ class ConfirmDownloadScreen(Screen):
             download_files: bool,
             access_ok: bool = True,
             access_details: str = "",
+            file_listing: FileListResult | None = None,
         ):
             self.competition = competition
             self.download_files = download_files
             self.access_ok = access_ok
             self.access_details = access_details
+            self.file_listing = file_listing
 
     def __init__(self, competition: Competition, **kwargs):
         super().__init__(**kwargs)
@@ -37,6 +39,7 @@ class ConfirmDownloadScreen(Screen):
         self.files: list[str] = []
         self._files_listed = False
         self._checking_access = False
+        self._listing: FileListResult | None = None
 
     def compose(self) -> ComposeResult:
         with Vertical(id="confirm-dialog"):
@@ -70,6 +73,7 @@ class ConfirmDownloadScreen(Screen):
     def _on_files_loaded(self, result: FileListResult) -> None:
         self.files = list(result.files) if result.success else []
         self._files_listed = result.success
+        self._listing = result if result.success else None
         try:
             files_widget = self.query_one("#comp-files", Static)
             question_widget = self.query_one("#download-question", Static)
@@ -80,7 +84,7 @@ class ConfirmDownloadScreen(Screen):
         if result.success and not self.files:
             files_widget.update("Files:\n  No downloadable files found.")
             question_widget.update("Continuing without download.")
-            self.dismiss(ConfirmDownloadScreen.Confirmed(self.competition, download_files=False))
+            self._confirm(download_files=False)
             return
 
         if result.success:
@@ -107,14 +111,21 @@ class ConfirmDownloadScreen(Screen):
         item_id = event.item.id
         if item_id == "opt-yes":
             if self._files_listed:
-                self.dismiss(ConfirmDownloadScreen.Confirmed(self.competition, download_files=True))
+                self._confirm(download_files=True)
                 return
             self._checking_access = True
             self.query_one("#download-question", Static).update("Checking access with Kaggle...")
             self.query_one("#download-options", ListView).disabled = True
             self._check_access()
         elif item_id == "opt-no":
-            self.dismiss(ConfirmDownloadScreen.Confirmed(self.competition, download_files=False))
+            self._confirm(download_files=False)
+
+    def _confirm(self, download_files: bool) -> None:
+        self.dismiss(
+            ConfirmDownloadScreen.Confirmed(
+                self.competition, download_files=download_files, file_listing=self._listing
+            )
+        )
 
     @work(thread=True)
     def _check_access(self) -> None:

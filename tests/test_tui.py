@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from kag.config import Config
-from kag.kaggle_api import Competition
+from kag.kaggle_api import Competition, CompetitionFile, FileListResult
 from kag.screens.access_required import AccessRequiredScreen
 from kag.screens.confirm_download import ConfirmDownloadScreen
 from kag.screens.creating_project import CreatingProjectScreen
@@ -194,6 +194,28 @@ def test_download_confirmation_access_success_pushes_editor_screen(
     )
 
     assert isinstance(pushed_screens[0], EditorSelectScreen)
+
+
+def test_confirmed_file_listing_is_passed_to_project_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    joined = Competition("titanic", "Titanic", "", "", "0", is_joined=True)
+    listing = FileListResult(True, (CompetitionFile("train.csv", 10),))
+    app = KagApp(Config(kag_path=tmp_path))
+    pushed: list[object] = []
+    monkeypatch.setattr(app, "push_screen", lambda screen, callback=None: pushed.append(screen))
+
+    app._on_download_confirmed(
+        ConfirmDownloadScreen.Confirmed(joined, download_files=True, file_listing=listing)
+    )
+    app._create_project(joined, True, None, None)
+    assert isinstance(pushed[-1], CreatingProjectScreen)
+    assert pushed[-1].file_listing is listing
+
+    app._start_project_flow(joined)
+    app._create_project(joined, False, None, None)
+    assert isinstance(pushed[-1], CreatingProjectScreen)
+    assert pushed[-1].file_listing is None
 
 
 def test_access_required_join_opens_kaggle_and_retries_access(

@@ -10,7 +10,7 @@ from textual.widgets import LoadingIndicator, Static
 
 from ..config import Config
 from ..environment import EnvironmentResult
-from ..kaggle_api import Competition
+from ..kaggle_api import Competition, FileListResult
 from ..project import ProjectCreationCancelled, ProjectCreationError, create_project
 
 
@@ -51,6 +51,7 @@ class CreatingProjectScreen(Screen):
         download_files: bool,
         editor: str | None,
         install_environment: bool | None = None,
+        file_listing: FileListResult | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -59,6 +60,7 @@ class CreatingProjectScreen(Screen):
         self.download_files = download_files
         self.editor = editor
         self.install_environment = install_environment
+        self.file_listing = file_listing
         self._environment: EnvironmentResult | None = None
         self._warnings: list[str] = []
         self.status = "Starting..."
@@ -119,6 +121,7 @@ class CreatingProjectScreen(Screen):
                 install_environment=self.install_environment,
                 on_environment=self._set_environment,
                 on_warning=self._warnings.append,
+                file_listing=self.file_listing,
             )
             result = CreatingProjectScreen.Finished(
                 self.competition,

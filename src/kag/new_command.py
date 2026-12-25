@@ -9,7 +9,13 @@ from urllib.parse import urlparse
 
 from . import auth, context, environment
 from .config import Config
-from .kaggle_api import Competition, check_competition_access, is_valid_slug
+from .kaggle_api import (
+    Competition,
+    FileListResult,
+    check_competition_access,
+    is_valid_slug,
+    list_competition_files,
+)
 from .kaggle_sdk import CompetitionDetails
 from .project import (
     ProjectCreationCancelled,
@@ -203,9 +209,13 @@ def run_new(argv: list[str]) -> int:
 
     rules_url = f"https://www.kaggle.com/competitions/{slug}/rules"
     download = not args.no_download
+    file_listing: FileListResult | None = None
     if download:
         progress("Checking access...")
-        access_ok, access_details = check_competition_access(slug)
+        file_listing = list_competition_files(slug)
+        access_ok, access_details = file_listing.success, file_listing.details
+        if not access_ok:
+            access_ok, access_details = check_competition_access(slug)
         if not access_ok:
             if _needs_join(access_details):
                 return finish(
@@ -239,6 +249,7 @@ def run_new(argv: list[str]) -> int:
                 install_environment=True if args.install else None,
                 on_environment=environment_results.append,
                 on_warning=warnings.append,
+                file_listing=file_listing,
             )
         except BaseException as exc:
             outcome["error"] = exc
