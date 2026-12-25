@@ -46,6 +46,15 @@
 - `uv run ruff format src/ tests/` - Format
 - `uv run pytest` - Run tests
 
+## Compute Budget
+- While iterating, run only the affected test file: `uv run pytest tests/test_<area>.py`. Run the full suite once, before pushing.
+- Don't run the suite on several Python versions locally. CI covers the version and OS matrix.
+- Run `ruff` freely. It finishes in under a second.
+- Collect review findings and push them as one update. Every push to a PR starts a full CI run.
+- In TUI tests, wait for a condition instead of a fixed `pilot.pause(<seconds>)`.
+- Don't start another full test run while one is still going.
+- Pass issue and PR text with `gh ... --body-file`. Backticks inside a double-quoted `--body` run as shell commands, and `kag` opens the TUI and hangs until the command times out.
+
 ## External Dependencies
 - `kaggle` CLI must be installed and authenticated on the user's system
 - Check for it at startup with a clear error message if missing
