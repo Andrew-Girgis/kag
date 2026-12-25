@@ -13,6 +13,7 @@ from typing import BinaryIO
 from .config import Config
 from .kaggle_api import (
     Competition,
+    FileListResult,
     is_valid_slug,
     check_competition_access,
     download_competition,
@@ -498,6 +499,7 @@ def create_project(
     install_environment: bool | None = None,
     on_environment: Callable[[EnvironmentResult], None] | None = None,
     on_warning: Callable[[str], None] | None = None,
+    file_listing: FileListResult | None = None,
 ) -> str | None:
     def report(message: str) -> None:
         if progress is not None:
@@ -528,20 +530,22 @@ def create_project(
         check_cancel()
         access_note = None
         download_permitted = download_files
-        listed_files: list[str] | None = None
 
-        if download_files:
+        if download_files and (file_listing is None or not file_listing.success):
             report("Checking access and data files...")
-            access_ok, access_details = check_competition_access(competition.slug)
-            if not access_ok:
-                raise ProjectCreationError(
-                    _download_failure_message(competition.slug, access_details)
-                )
-            file_list = list_competition_files(competition.slug)
-            if file_list.success:
-                listed_files = [file.name for file in file_list.files]
-                if not listed_files:
-                    download_permitted = False
+            file_listing = list_competition_files(competition.slug)
+            if not file_listing.success:
+                access_ok, access_details = check_competition_access(competition.slug)
+                if not access_ok:
+                    raise ProjectCreationError(
+                        _download_failure_message(competition.slug, access_details)
+                    )
+
+        listed_files: list[str] | None = None
+        if file_listing is not None and file_listing.success:
+            listed_files = [file.name for file in file_listing.files]
+            if not listed_files:
+                download_permitted = False
 
         check_cancel()
         if download_permitted:

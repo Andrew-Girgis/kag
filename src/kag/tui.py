@@ -10,7 +10,7 @@ from textual.widgets import Header, Footer
 
 from . import __version__, auth, kaggle_sdk
 from .config import THEME_ENV, Config, save_theme
-from .kaggle_api import Competition, is_valid_slug
+from .kaggle_api import Competition, FileListResult, is_valid_slug
 from .screens.access_required import AccessRequiredScreen
 from .screens.competition_list import CompetitionListScreen
 from .screens.editor_select import EditorSelectScreen
@@ -182,6 +182,7 @@ class KagApp(App):
         self.result: str | None = None
         self.messages: list[str] = []
         self._signing_in = False
+        self._file_listing: FileListResult | None = None
         self.theme, self._theme_warning = resolve_theme(config.theme)
         self._startup_warnings = [*config.warnings]
         if self._theme_warning:
@@ -301,6 +302,7 @@ class KagApp(App):
         self._start_project_flow(result.competition)
 
     def _start_project_flow(self, competition: Competition) -> None:
+        self._file_listing = None
         if not competition.is_joined:
             self.push_screen(
                 AccessRequiredScreen(
@@ -326,6 +328,7 @@ class KagApp(App):
             )
             return
 
+        self._file_listing = result.file_listing
         self.push_screen(
             EditorSelectScreen(self.config, result.competition, result.download_files),
             self._on_editor_selected,
@@ -384,6 +387,7 @@ class KagApp(App):
                 download_files=download_files,
                 editor=editor,
                 install_environment=install,
+                file_listing=self._file_listing,
             ),
             self._on_project_created,
         )

@@ -12,7 +12,7 @@ import pytest
 from kag import cli, config as config_module, environment, new_command, project
 from kag.config import DEFAULT_PACKAGES, Config, EnvironmentConfig
 from kag.environment import EnvironmentResult
-from kag.kaggle_api import Competition
+from kag.kaggle_api import Competition, FileListResult
 from kag.kaggle_sdk import CompetitionDetails
 from kag.project import ProjectCreationCancelled
 
@@ -421,7 +421,9 @@ def new_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
         "fetch_competition_details",
         lambda slug: CompetitionDetails(slug=slug, title="Titanic"),
     )
-    monkeypatch.setattr(new_command, "check_competition_access", lambda slug: (True, "ok"))
+    monkeypatch.setattr(
+        new_command, "list_competition_files", lambda slug: FileListResult(True, ())
+    )
     monkeypatch.setattr(cli, "check_kaggle_cli", lambda: None)
 
     def fake_create_project(**kwargs: object) -> str:

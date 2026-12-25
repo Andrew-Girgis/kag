@@ -997,3 +997,79 @@ def test_create_project_refuses_a_slug_that_escapes_kag_path(tmp_path: Path) -> 
     assert not (tmp_path / "evil").exists()
     assert not kag_path.exists()
     assert project.existing_project_dir(Config(kag_path=kag_path), "../evil") is None
+
+
+def _stub_project_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        project, "fetch_competition_markdown_sections", lambda slug, **kwargs: ({}, [])
+    )
+
+    def download(slug: str, data_dir: str, **kwargs: object) -> DownloadResult:
+        (Path(data_dir) / "train.csv").write_text("a\n1\n")
+        return DownloadResult(True, "Download completed", ("train.csv",))
+
+    monkeypatch.setattr(project, "download_competition", download)
+
+
+def _titanic() -> Competition:
+    return Competition(slug="titanic", title="Titanic", deadline="", reward="", team_count="0")
+
+
+@pytest.mark.parametrize("download_files", [True, False])
+def test_create_project_reuses_a_listing_it_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, download_files: bool
+) -> None:
+    def fail_if_called(slug: str) -> object:
+        raise AssertionError("the file listing was already fetched")
+
+    _stub_project_steps(monkeypatch)
+    for name in ("check_competition_access", "list_competition_files", "get_competition_files"):
+        monkeypatch.setattr(project, name, fail_if_called)
+
+    project_path = project.create_project(
+        _titanic(),
+        Config(kag_path=tmp_path, auto_git=False, auto_venv=False),
+        download_files=download_files,
+        file_listing=FileListResult(True, (CompetitionFile("train.csv", 4),)),
+    )
+
+    assert project_path is not None
+    assert "- `train.csv`" in (Path(project_path) / "notes.md").read_text()
+
+
+def test_create_project_lists_files_once_when_no_listing_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    def listing(slug: str) -> FileListResult:
+        calls.append("list")
+        return FileListResult(True, (CompetitionFile("train.csv", 4),))
+
+    _stub_project_steps(monkeypatch)
+    monkeypatch.setattr(project, "list_competition_files", listing)
+    monkeypatch.setattr(
+        project, "check_competition_access", lambda slug: calls.append("check") or (True, "ok")
+    )
+
+    project.create_project(_titanic(), Config(kag_path=tmp_path, auto_git=False, auto_venv=False))
+
+    assert calls == ["list"]
+
+
+def test_create_project_still_downloads_when_only_the_listing_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_project_steps(monkeypatch)
+    monkeypatch.setattr(
+        project, "list_competition_files", lambda slug: FileListResult(False, details="bad CSV")
+    )
+    monkeypatch.setattr(project, "check_competition_access", lambda slug: (True, "ok"))
+    monkeypatch.setattr(project, "get_competition_files", lambda slug: [])
+
+    project_path = project.create_project(
+        _titanic(), Config(kag_path=tmp_path, auto_git=False, auto_venv=False)
+    )
+
+    assert project_path is not None
+    assert (Path(project_path) / "data" / "train.csv").exists()
