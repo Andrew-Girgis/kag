@@ -35,8 +35,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python: ["3.11", "3.12", "3.13"]
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"os":"ubuntu-latest","python":"3.11"},
+               {"os":"macos-latest","python":"3.12"},
+               {"os":"ubuntu-latest","python":"3.13"}]'
+          || '[{"os":"ubuntu-latest","python":"3.11"},
+               {"os":"ubuntu-latest","python":"3.12"},
+               {"os":"ubuntu-latest","python":"3.13"},
+               {"os":"macos-latest","python":"3.11"},
+               {"os":"macos-latest","python":"3.12"},
+               {"os":"macos-latest","python":"3.13"}]') }}
     env:
       UV_PYTHON: ${{ matrix.python }}
 
@@ -96,6 +105,7 @@ jobs:
 
   latest-deps:
     name: Tests with newest dependencies
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
 
     steps:
